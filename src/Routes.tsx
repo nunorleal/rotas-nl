@@ -1,0 +1,244 @@
+import { useMemo, useState, type ReactNode } from 'react'
+import { CalendarDays, CheckCheck, Clock3, Copy, Ellipsis, ExternalLink, FileDown, Heart, LayoutGrid, List, LocateFixed, MapPin, MapPinned, Pencil, Plus, Route as RouteIcon, Search, Share2, Sparkles, Trash2 } from 'lucide-react'
+import { browserKey, compute, geocodeAddress, routeKey, type Computed } from './google.ts'
+import { MapPanel } from './MapPanel.tsx'
+import { pointUrl } from './links.ts'
+import { duration, formatDate, km, modes, normalize, openUrl, pointValue, statuses, type Category, type Coords, type Route, type Settings, type Trip } from './model.ts'
+import { CategoryTag, Cover, Empty, PageTitle, StatusTag } from './ui.tsx'
+
+export type RouteActions = {
+  view: (route: Route) => void
+  edit: (route: Route) => void
+  duplicate: (route: Route) => void
+  favorite: (route: Route) => void
+  complete: (route: Route) => void
+  remove: (route: Route) => void
+  share: (route: Route) => void
+  opened: (route: Route) => void
+  export: (route: Route, ext: 'gpx' | 'kml') => void
+}
+export function OpenGoogle({ route, actions, prominent = false }: { route: Route; actions: RouteActions; prominent?: boolean }) {
+  const url = openUrl(route)
+  return url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => actions.opened(route)}
+    onAuxClick={event => { if (event.button === 1) actions.opened(route) }}
+    className={`button ${prominent ? 'primary' : 'secondary'} google-button`}><ExternalLink size={16} />Abrir no Google Maps</a>
+    : <button type="button" disabled className="button secondary google-button" title="Adiciona um link original ou partida e destino com até três pontos de passagem.">
+      <ExternalLink size={16} />Abrir no Google Maps</button>
+}
+export function RouteMenu({ route, actions }: { route: Route; actions: RouteActions }) {
+  const options: { label: string; icon: ReactNode; act: () => void; disabled?: boolean; danger?: boolean }[] = [
+    { label: 'Consultar detalhes', icon: <MapPinned size={16} />, act: () => actions.view(route) },
+    { label: 'Editar', icon: <Pencil size={16} />, act: () => actions.edit(route) },
+    { label: 'Duplicar', icon: <Copy size={16} />, act: () => actions.duplicate(route) },
+    { label: 'Partilhar', icon: <Share2 size={16} />, act: () => actions.share(route), disabled: !openUrl(route) },
+    { label: route.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos', icon: <Heart size={16} />, act: () => actions.favorite(route) },
+    { label: 'Marcar como realizado', icon: <CheckCheck size={16} />, act: () => actions.complete(route), disabled: route.status === 'Realizado' },
+    { label: 'Exportar GPX', icon: <FileDown size={16} />, act: () => actions.export(route, 'gpx') },
+    { label: 'Exportar KML', icon: <FileDown size={16} />, act: () => actions.export(route, 'kml') },
+    { label: 'Eliminar', icon: <Trash2 size={16} />, act: () => actions.remove(route), danger: true },
+  ]
+  return <details className="route-menu" onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+  }} onKeyDown={event => {
+    if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() }
+  }}>
+    <summary className="icon-button" aria-label={`Ações de ${route.name}`}><Ellipsis size={20} /></summary>
+    <div className="dropdown">{options.map(option =>
+      <button type="button" key={option.label} className={option.danger ? 'danger-text' : ''} disabled={option.disabled} onClick={event => {
+        const menu = event.currentTarget.closest('details')
+        if (menu) { menu.open = false; menu.querySelector('summary')?.focus() }
+        option.act()
+      }}>{option.icon}{option.label}</button>)}</div>
+  </details>
+}
+
+export function LayoutToggle({ layout, onChange }: { layout: Settings['layout']; onChange: (value: Settings['layout']) => void }) {
+  return <div className="segmented" aria-label="Modo de visualização">
+    <button type="button" title="Cartões" aria-label="Cartões" aria-pressed={layout === 'cards'} onClick={() => onChange('cards')}><LayoutGrid size={17} /></button>
+    <button type="button" title="Lista compacta" aria-label="Lista compacta" aria-pressed={layout === 'list'} onClick={() => onChange('list')}><List size={19} /></button>
+  </div>
+}
+export function RouteCards({ routes, categories, layout, actions }: { routes: Route[]; categories: Category[]; layout: Settings['layout']; actions: RouteActions }) {
+  return <div className={`route-collection collection-${layout}`}>{routes.map(route => {
+    const category = categories.find(item => item.id === route.categoryId)
+    const ownMap = layout === 'cards' && !route.cover &&
+      (route.tracks.some(track => track.length > 1) || [route.origin, ...route.waypoints, route.destination].some(point => point.coords))
+    return <article key={route.id} className="route-card">
+      <button className="cover-button" aria-label={`Ver ${route.name}`} onClick={() => actions.view(route)}>
+        {ownMap ? <MapPanel routes={[route]} enabled={false} preview /> : <Cover src={route.cover} />}
+      </button>
+      <div className="route-card-body">
+        <div className="route-card-title">
+          <button className="text-button route-name" onClick={() => actions.view(route)}>{route.name}</button>
+          <button className={`icon-button favorite ${route.favorite ? 'is-favorite' : ''}`} type="button" aria-pressed={route.favorite}
+            aria-label={route.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'} onClick={() => actions.favorite(route)}><Heart size={18} /></button>
+        </div>
+        <p className="route-endpoints"><MapPin size={15} />{route.origin.label || 'Partida por indicar'} <span aria-hidden="true">·</span> {route.destination.label || 'Destino por indicar'}</p>
+        <div className="route-metrics">
+          <span><RouteIcon size={15} />{km(route.distance)}</span><span><Clock3 size={15} />{duration(route.duration)}</span>
+          <span><MapPin size={15} />{route.waypoints.length} {route.waypoints.length === 1 ? 'paragem' : 'passagens'}</span>
+        </div>
+        <div className="route-tags"><CategoryTag category={category} /><StatusTag status={route.status} /></div>
+      </div>
+      <div className="route-card-foot"><OpenGoogle route={route} actions={actions} /><RouteMenu route={route} actions={actions} /></div>
+    </article>
+  })}</div>
+}
+
+type Filter = { category: string; trip: string; status: string }
+export function RouteFilters({ filters, onChange, categories, trips }: {
+  filters: Filter; onChange: (value: Filter) => void; categories: Category[]; trips: Trip[]
+}) {
+  return <>
+    <select aria-label="Filtrar por categoria" value={filters.category} onChange={event => onChange({ ...filters, category: event.target.value })}>
+      <option value="">Todas as categorias</option>{categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
+    </select>
+    <select aria-label="Filtrar por viagem" value={filters.trip} onChange={event => onChange({ ...filters, trip: event.target.value })}>
+      <option value="">Todas as viagens</option>{trips.map(trip => <option key={trip.id} value={trip.id}>{trip.name}</option>)}
+    </select>
+    <select aria-label="Filtrar por estado" value={filters.status} onChange={event => onChange({ ...filters, status: event.target.value })}>
+      <option value="">Todos os estados</option>{statuses.map(status => <option key={status}>{status}</option>)}
+    </select>
+  </>
+}
+export const emptyFilters: Filter = { category: '', trip: '', status: '' }
+export function passesFilters(route: Route, filters: Filter) {
+  return (!filters.category || route.categoryId === filters.category) && (!filters.trip || route.tripId === filters.trip) &&
+    (!filters.status || route.status === filters.status)
+}
+
+export function RouteLibrary({ routes, categories, trips, favorites, layout, onLayout, actions, add, onCsv }: {
+  routes: Route[]; categories: Category[]; trips: Trip[]; favorites: boolean; layout: Settings['layout']
+  onLayout: (value: Settings['layout']) => void; actions: RouteActions; add: () => void; onCsv: (routes: Route[]) => void
+}) {
+  const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState(emptyFilters)
+  const [sort, setSort] = useState('recent')
+  const available = favorites ? routes.filter(route => route.favorite) : routes
+  const q = normalize(search.trim())
+  const filtered = available.filter(route =>
+    passesFilters(route, filters) && (!q || [
+      route.name, route.origin.label, route.destination.label, route.notes, route.description,
+      categories.find(item => item.id === route.categoryId)?.name ?? '',
+      trips.find(item => item.id === route.tripId)?.name ?? '', ...route.waypoints.map(point => point.label),
+    ].some(value => normalize(value).includes(q))))
+    .sort((a, b) => {
+      if (sort === 'name') return a.name.localeCompare(b.name, 'pt-PT')
+      if (sort === 'distance') return (b.distance ?? -1) - (a.distance ?? -1)
+      if (sort === 'duration') return (b.duration ?? -1) - (a.duration ?? -1)
+      if (sort === 'used') return (b.lastOpened ?? '').localeCompare(a.lastOpened ?? '')
+      return b.createdAt.localeCompare(a.createdAt)
+    })
+  return <>
+    <PageTitle title={favorites ? 'Favoritos' : 'Trajetos'} detail={favorites ? 'Os percursos que queres ter sempre à mão.' : 'Consulta e organiza os percursos que guardaste.'}
+      actions={<>
+        {filtered.length > 0 && <button className="button secondary" onClick={() => onCsv(filtered)}><FileDown size={17} /> Exportar CSV</button>}
+        {!favorites && <button className="button primary" onClick={add}><Plus size={18} /> Adicionar trajeto</button>}
+      </>} />
+    <div className="panel library-toolbar">
+      <div className="search-box"><Search size={18} /><input type="search" placeholder="Pesquisar trajetos…" aria-label="Pesquisar trajetos" value={search}
+        onChange={event => setSearch(event.target.value)} /></div>
+      <div className="filters">
+        <RouteFilters filters={filters} onChange={setFilters} categories={categories} trips={trips} />
+        <select aria-label="Ordenar trajetos" value={sort} onChange={event => setSort(event.target.value)}>
+          <option value="recent">Mais recentes</option><option value="name">Nome</option><option value="distance">Distância</option>
+          <option value="duration">Duração</option><option value="used">Última utilização</option>
+        </select>
+      </div>
+      <LayoutToggle layout={layout} onChange={onLayout} />
+    </div>
+    {filtered.length ? <><p className="results-count" role="status">{filtered.length} {filtered.length === 1 ? 'trajeto' : 'trajetos'}</p>
+      <RouteCards routes={filtered} categories={categories} layout={layout} actions={actions} /></> :
+      <div className="panel"><Empty title={available.length ? 'Nenhum resultado' : favorites ? 'Sem favoritos' : 'Ainda não tens trajetos'}
+        icon={favorites ? <Heart size={24} /> : undefined}
+        text={available.length ? 'Experimenta outra pesquisa ou ajusta os filtros.' : favorites ? 'Marca os teus trajetos preferidos com um coração.' : 'Guarda um percurso do Google Maps ou introduz os dados manualmente.'}
+        action={!available.length && !favorites ? 'Adicionar trajeto' : undefined} onAction={add} /></div>}
+  </>
+}
+
+export function RouteDetail({ route, category, trip, actions, token, mapsEnabled }: {
+  route: Route; category?: Category; trip?: Trip; actions: RouteActions; token?: string; mapsEnabled: boolean
+}) {
+  const [computed, setComputed] = useState<{ key: string; value: Computed }>()
+  const [showComputed, setShowComputed] = useState(true)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const [located, setLocated] = useState<{ id: string; label: string; coords: Coords }>()
+  const [locating, setLocating] = useState('')
+  const [locationError, setLocationError] = useState('')
+  const result = computed?.key === routeKey(route) && showComputed && mapsEnabled ? computed.value : undefined
+  const routes = useMemo(() => [route], [route])
+  const points = [route.origin, ...route.waypoints, route.destination]
+  const activeLocation = mapsEnabled && !result && located && points.some(point => point.id === located.id && point.label === located.label) ?
+    { ...located.coords, label: located.label } : undefined
+  const source = result ? 'Percurso recalculado pela Google · apenas nesta sessão' :
+    route.tracks.length ? 'Traçado original do ficheiro importado' : route.originalUrl ? 'Link original do Google Maps · pré-visualização dos pontos guardados' : 'Pontos introduzidos manualmente'
+  return <>
+    <PageTitle title={route.name} detail={source} actions={<>
+      <OpenGoogle route={route} actions={actions} prominent />
+      <button className="button secondary" onClick={() => actions.edit(route)}><Pencil size={16} /> Editar</button>
+      <RouteMenu route={route} actions={actions} />
+    </>} />
+    <div className="detail-layout">
+      <section className="detail-map">
+        <MapPanel routes={routes} calculated={result} located={activeLocation} enabled={mapsEnabled} />
+        {mapsEnabled && <div className="map-calculate">
+          <button className="button secondary" disabled={pending || !pointValue(route.origin) || !pointValue(route.destination)}
+            onClick={async () => {
+              if (computed?.key === routeKey(route)) { setShowComputed(!showComputed); return }
+              if (!token) { setError('Inicia sessão nas Definições para usar o cálculo Google.'); return }
+              setPending(true); setError('')
+              try { setComputed({ key: routeKey(route), value: await compute(route, token) }); setShowComputed(true) }
+              catch (error) { setError((error as Error).message) }
+              finally { setPending(false) }
+            }}><Sparkles size={17} />{pending ? 'A calcular…' : result ? 'Mostrar pontos guardados' : computed?.key === routeKey(route) ? 'Mostrar cálculo Google' : 'Calcular com a Google'}</button>
+          {result && <span>{km(result.km)} · {duration(result.min)}</span>}
+          {error && <p role="alert" className="error">{error}</p>}
+        </div>}
+      </section>
+      <section className="panel itinerary">
+        <h2>Pontos do percurso</h2>
+        <ol>{points.map((point, index) => {
+          const first = index === 0, last = index === points.length - 1
+          const leg = result?.legs[index]
+          const pointQuery = pointValue(point)
+          return <li key={point.id}>
+            <span className={`point-marker ${first ? 'start' : last ? 'finish' : ''}`}>{first ? 'P' : last ? 'D' : index}</span>
+            <div><span>{first ? 'Partida' : last ? 'Destino' : `Ponto ${index}`}</span>
+              {pointQuery ? <a href={pointUrl(pointQuery)} rel="noopener noreferrer" target="_blank">{point.label || pointQuery} <ExternalLink size={13} /></a> : <strong>Por indicar</strong>}
+              {!last && (leg || point.km !== undefined || point.min !== undefined) && <small>{km(leg?.km ?? point.km)} · {duration(leg?.min ?? point.min)} até ao próximo</small>}
+              {mapsEnabled && browserKey && point.label && !point.coords && !result && <button className="text-button locate-point"
+                disabled={!!locating} onClick={async () => {
+                  if (located?.id === point.id && located.label === point.label) { setLocated(undefined); return }
+                  if (!token) { setLocationError('Inicia sessão nas Definições para localizar endereços.'); return }
+                  setLocating(point.id); setLocationError('')
+                  try { setLocated({ id: point.id, label: point.label, coords: await geocodeAddress(point.label, token) }) }
+                  catch (error) { setLocationError((error as Error).message) }
+                  finally { setLocating('') }
+                }}><LocateFixed size={14} />{locating === point.id ? 'A localizar…' : activeLocation && located?.id === point.id ? 'Ocultar localização' : 'Localizar no mapa'}</button>}
+            </div>
+          </li>
+        })}</ol>
+        {locationError && <p className="error" role="alert">{locationError}</p>}
+      </section>
+    </div>
+    <div className="panel details-panel">
+      <div className="route-tags"><CategoryTag category={category} /><StatusTag status={route.status} />{trip && <span className="tag category-tag">{trip.name}</span>}</div>
+      <div className="facts">
+        <div><RouteIcon size={17} /><span>Distância guardada</span><strong>{km(route.distance)}</strong></div>
+        <div><Clock3 size={17} /><span>Duração estimada</span><strong>{duration(route.duration)}</strong></div>
+        <div><Clock3 size={17} /><span>Tempo para paragens</span><strong>{duration(route.stops)}</strong></div>
+        <div><CalendarDays size={17} /><span>Data de criação</span><strong>{formatDate(route.createdAt)}</strong></div>
+        <div><CalendarDays size={17} /><span>Data prevista</span><strong>{formatDate(route.planned)}</strong></div>
+        <div><CheckCheck size={17} /><span>Realização</span><strong>{formatDate(route.completed)}</strong></div>
+      </div>
+      {route.description && <section><h2>Descrição</h2><p>{route.description}</p></section>}
+      {route.notes && <section><h2>Notas pessoais</h2><p>{route.notes}</p></section>}
+      <section><h2>Preferências de navegação</h2><p>{[
+        modes[route.mode], route.tolls && 'Evitar portagens', route.highways && 'Evitar autoestradas',
+        route.ferries && 'Evitar ferries', route.scenic && 'Estradas panorâmicas por pontos manuais',
+      ].filter(Boolean).join(' · ')}</p></section>
+      {!openUrl(route) && <p className="form-hint">Guarda um link original ou indica partida e destino com até três pontos de passagem para abrir o percurso no Google Maps.</p>}
+    </div>
+  </>
+}

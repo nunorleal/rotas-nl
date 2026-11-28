@@ -1,0 +1,232 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { LocateFixed, MapPin, Maximize, Minimize, Minus, Plus } from 'lucide-react'
+import { browserKey, loadMaps, type Computed } from './google.ts'
+import { type Coords, type Route } from './model.ts'
+
+export const mapColors = ['#0b9d83', '#5177d7', '#9b5bca', '#b96d18', '#ce5572', '#38862e']
+type Pin = Coords & { label: string; color: string; text: string }
+type Line = { points: Coords[]; color: string; schematic: boolean }
+type MapData = { lines: Line[]; pins: Pin[]; points: Coords[] }
+
+function getData(routes: Route[], calculated?: Computed): MapData {
+  const lines: Line[] = [], pins: Pin[] = []
+  for (const [routeIndex, route] of routes.entries()) {
+    const color = mapColors[routeIndex % mapColors.length]
+    const routePoints = [route.origin, ...route.waypoints, route.destination]
+    const result = routes.length === 1 ? calculated : undefined
+    const tracks = result?.path.length ? [result.path] : route.tracks.filter(track => track.length > 1)
+    for (const track of tracks) lines.push({ points: track, color, schematic: false })
+    const coords = routePoints.map((point, index) => result?.markers[index] ?? point.coords)
+    if (!tracks.length && coords.filter(Boolean).length > 1) {
+      lines.push({ points: coords.filter((point): point is Coords => !!point), color, schematic: true })
+    }
+    coords.forEach((point, index) => {
+      if (!point) return
+      const last = index === coords.length - 1
+      pins.push({ ...point, color: index === 0 ? '#138052' : last ? '#c83645' : color,
+        text: index === 0 ? 'P' : last ? 'D' : String(index), label: routePoints[index].label })
+    })
+  }
+  return { lines, pins, points: [...lines.flatMap(line => line.points), ...pins] }
+}
+
+function OfflineMap({ data, zoom, offset, setOffset }: { data: MapData; zoom: number; offset: [number, number]; setOffset: (point: [number, number]) => void }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const drag = useRef<{ x: number; y: number; offset: [number, number] } | null>(null)
+  useEffect(() => {
+    const canvas = ref.current!
+    const render = () => {
+      const ratio = devicePixelRatio || 1
+      const { clientWidth: width, clientHeight: height } = canvas
+      if (!width || !height) return
+      canvas.width = width * ratio
+      canvas.height = height * ratio
+      const ctx = canvas.getContext('2d')
+      if (!ctx || !data.points.length) return
+      ctx.scale(ratio, ratio)
+      const first = data.points[0]
+      const worldX = (lng: number) => ((((lng - first.lng + 180) % 360) + 360) % 360) - 180
+      const worldY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + Math.max(-85, Math.min(85, lat)) * Math.PI / 360)) * 180 / Math.PI
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+      for (const point of data.points) {
+        const x = worldX(point.lng), y = worldY(point.lat)
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x)
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y)
+      }
+      const scale = Math.min((width - 76) / Math.max(maxX - minX, 0.00001), (height - 76) / Math.max(maxY - minY, 0.00001)) * zoom
+      const project = (point: Coords): [number, number] => [
+        width / 2 + offset[0] + (worldX(point.lng) - (minX + maxX) / 2) * scale,
+        height / 2 + offset[1] - (worldY(point.lat) - (minY + maxY) / 2) * scale,
+      ]
+      for (const line of data.lines) {
+        ctx.beginPath()
+        line.points.forEach((point, index) => index ? ctx.lineTo(...project(point)) : ctx.moveTo(...project(point)))
+        ctx.strokeStyle = line.color
+        ctx.lineWidth = 4
+        ctx.lineJoin = 'round'
+        ctx.lineCap = 'round'
+        ctx.setLineDash(line.schematic ? [6, 8] : [])
+        ctx.stroke()
+      }
+      ctx.setLineDash([])
+      for (const pin of data.pins) {
+        const [x, y] = project(pin)
+        ctx.beginPath()
+        ctx.arc(x, y, 12, 0, Math.PI * 2)
+        ctx.fillStyle = pin.color
+        ctx.fill()
+        ctx.strokeStyle = 'white'
+        ctx.lineWidth = 2
+        ctx.stroke()
+        ctx.fillStyle = 'white'
+        ctx.font = 'bold 11px system-ui'
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(pin.text, x, y + 0.5)
+      }
+    }
+    const observer = new ResizeObserver(render)
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [data, zoom, offset])
+  return <canvas ref={ref} className="offline-canvas" role="img" aria-label="Traçado de coordenadas próprias, sem mapa base"
+    onPointerDown={event => {
+      if (!data.points.length) return
+      event.currentTarget.setPointerCapture(event.pointerId)
+      drag.current = { x: event.clientX, y: event.clientY, offset }
+    }}
+    onPointerMove={event => {
+      const start = drag.current
+      if (start) setOffset([start.offset[0] + event.clientX - start.x, start.offset[1] + event.clientY - start.y])
+    }}
+    onPointerUp={() => { drag.current = null }} onLostPointerCapture={() => { drag.current = null }} />
+}
+
+export function MapPanel({ routes, calculated, located, enabled, fullscreen = true, preview = false }: {
+  routes: Route[]; calculated?: Computed; located?: Coords & { label: string }; enabled: boolean; fullscreen?: boolean; preview?: boolean
+}) {
+  const data = useMemo(() => {
+    const data = getData(routes, calculated)
+    if (located) {
+      data.pins.push({ ...located, color: '#1468bc', text: '•' })
+      data.points.push(located)
+    }
+    return data
+  }, [routes, calculated, located])
+  const offline = useMemo(() => calculated || located ? getData(routes) : data, [routes, calculated, located, data])
+  const ref = useRef<HTMLDivElement>(null)
+  const map = useRef<google.maps.Map | null>(null)
+  const overlays = useRef<(google.maps.Marker | google.maps.Polyline)[]>([])
+  const maps = useRef<typeof google.maps | null>(null)
+  const [online, setOnline] = useState(navigator.onLine)
+  const [ready, setReady] = useState(false)
+  const [error, setError] = useState('')
+  const [satellite, setSatellite] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [offset, setOffset] = useState<[number, number]>([0, 0])
+  const [expanded, setExpanded] = useState(false)
+  const load = !!browserKey && enabled && online
+  const googleVisible = load && ready && !error
+  useEffect(() => {
+    const connection = () => setOnline(navigator.onLine)
+    window.addEventListener('online', connection)
+    window.addEventListener('offline', connection)
+    return () => { window.removeEventListener('online', connection); window.removeEventListener('offline', connection) }
+  }, [])
+  useEffect(() => {
+    if (!load) { setReady(false); return }
+    let alive = true
+    const rejectKey = () => setError('A chave do mapa foi recusada pela Google.')
+    window.addEventListener('rotas-map-auth-failure', rejectKey)
+    setError('')
+    void loadMaps().then(api => {
+      if (!alive || !ref.current) return
+      maps.current = api
+      if (!map.current) {
+        map.current = new api.Map(ref.current, {
+          center: { lat: 39.6, lng: -8 }, zoom: 6, mapTypeControl: false,
+          fullscreenControl: false, zoomControl: false, streetViewControl: false, gestureHandling: 'cooperative',
+        })
+      }
+      setReady(true)
+    }).catch(error => { if (alive) setError(error.message) })
+    return () => { alive = false; window.removeEventListener('rotas-map-auth-failure', rejectKey) }
+  }, [load])
+  const fit = () => {
+    if (googleVisible && map.current && maps.current) {
+      if (located) { map.current.setCenter(located); map.current.setZoom(15); return }
+      if (!data.points.length) { map.current.setCenter({ lat: 39.6, lng: -8 }); map.current.setZoom(6); return }
+      const bounds = new maps.current.LatLngBounds()
+      for (const point of data.points) bounds.extend(point)
+      if (bounds.getNorthEast().equals(bounds.getSouthWest())) {
+        map.current.setCenter(bounds.getCenter())
+        map.current.setZoom(14)
+      } else map.current.fitBounds(bounds, 54)
+    } else { setZoom(1); setOffset([0, 0]) }
+  }
+
+  useEffect(() => {
+    const api = maps.current, instance = map.current
+    if (!googleVisible || !api || !instance) return
+    for (const overlay of overlays.current) overlay.setMap(null)
+    overlays.current = []
+    for (const line of data.lines) {
+      overlays.current.push(new api.Polyline({
+        map: instance, path: line.points, strokeColor: line.color, strokeWeight: 5, strokeOpacity: line.schematic ? 0 : 0.9,
+        icons: line.schematic ? [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 1, scale: 3 }, offset: '0', repeat: '15px' }] : undefined,
+      }))
+    }
+    for (const pin of data.pins) {
+      overlays.current.push(new api.Marker({
+        map: instance, position: pin, title: pin.label,
+        icon: { path: api.SymbolPath.CIRCLE, scale: 12, fillColor: pin.color, fillOpacity: 1, strokeColor: 'white', strokeWeight: 2 },
+        label: { text: pin.text, color: 'white', fontWeight: 'bold', fontSize: '11px' },
+      }))
+    }
+    const tick = requestAnimationFrame(fit)
+    return () => {
+      cancelAnimationFrame(tick)
+      for (const overlay of overlays.current) overlay.setMap(null)
+      overlays.current = []
+    }
+  }, [data, googleVisible])
+
+  useEffect(() => {
+    if (googleVisible) map.current?.setMapTypeId(satellite ? 'satellite' : 'roadmap')
+  }, [satellite, googleVisible])
+  useEffect(() => {
+    if (!expanded) return
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setExpanded(false) } }
+    window.addEventListener('keydown', close, true)
+    return () => window.removeEventListener('keydown', close, true)
+  }, [expanded])
+
+  function changeZoom(direction: number) {
+    if (googleVisible && map.current) map.current.setZoom((map.current.getZoom() ?? 6) + direction)
+    else setZoom(current => Math.min(16, Math.max(0.25, current * (direction > 0 ? 1.35 : 1 / 1.35))))
+  }
+  return <div className={`map-frame ${expanded ? 'map-expanded' : ''} ${preview ? 'map-card-preview' : ''}`}>
+    <div ref={ref} className={`google-map ${googleVisible ? '' : 'map-hidden'}`} aria-label="Mapa Google interativo" />
+    {!googleVisible && <OfflineMap data={offline} zoom={zoom} offset={offset} setOffset={setOffset} />}
+    {!preview && <div className="map-context">
+      {googleVisible ? 'Mapa Google' : offline.points.length ? 'Traçado esquemático' :
+        error || (load ? 'A carregar o mapa…' : 'Sem mapa online')}
+      {!googleVisible && offline.points.length > 0 && error && <small>{error}</small>}
+    </div>}
+    {!googleVisible && !offline.points.length && !load && <div className="map-blank">Os pontos com coordenadas próprias aparecem aqui.</div>}
+    {preview && <span className="map-preview-pin" aria-hidden="true"><MapPin size={14} /></span>}
+    {!preview && <div className="map-tools">
+      {googleVisible && <button type="button" className="button secondary" aria-pressed={satellite}
+        onClick={() => setSatellite(value => !value)}>{satellite ? 'Vista normal' : 'Satélite'}</button>}
+      {fullscreen && <button type="button" className="icon-button" onClick={() => { setExpanded(!expanded); requestAnimationFrame(fit) }}
+        title={expanded ? 'Sair de ecrã inteiro' : 'Ecrã inteiro'} aria-label={expanded ? 'Sair de ecrã inteiro' : 'Ecrã inteiro'}>
+        {expanded ? <Minimize size={18} /> : <Maximize size={18} />}
+      </button>}
+    </div>}
+    {!preview && <div className="map-zoom">
+      <button type="button" className="icon-button" title="Enquadrar" aria-label="Enquadrar" onClick={fit}><LocateFixed size={18} /></button>
+      <button type="button" className="icon-button" title="Aproximar" aria-label="Aproximar" onClick={() => changeZoom(1)}><Plus size={18} /></button>
+      <button type="button" className="icon-button" title="Afastar" aria-label="Afastar" onClick={() => changeZoom(-1)}><Minus size={18} /></button>
+    </div>}
+  </div>
+}

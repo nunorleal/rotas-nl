@@ -1,0 +1,293 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import type { Session } from '@supabase/supabase-js'
+import { ArrowLeft, ChartColumnIncreasing, ChevronRight, CircleHelp, Cloud, CloudOff, Heart, House, Luggage, Map, MapPinned, Plus, Route as RouteIcon, Settings2, X } from 'lucide-react'
+import { Dashboard } from './Dashboard.tsx'
+import { CategoryEditor, RouteEditor, TripEditor } from './Editors.tsx'
+import { MapPanel } from './MapPanel.tsx'
+import { OpenGoogle, RouteDetail, RouteLibrary, type RouteActions } from './Routes.tsx'
+import { SettingsPage } from './SettingsPage.tsx'
+import { Statistics } from './Statistics.tsx'
+import { TripDetail, TripLibrary } from './Trips.tsx'
+import { Empty, PageTitle } from './ui.tsx'
+import { cloud, useLibrary } from './useLibrary.ts'
+import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newRoute, newTrip, normalize, openUrl, today,
+  type Category, type Route, type Settings, type Trip } from './model.ts'
+import { download, exportCsv, exportRoute, importGeo, readBackup } from './transfer.ts'
+
+const navigation = [
+  { key: 'inicio', label: 'Início', icon: House },
+  { key: 'trajetos', label: 'Trajetos', icon: RouteIcon },
+  { key: 'viagens', label: 'Viagens', icon: Luggage },
+  { key: 'mapa', label: 'Mapa', icon: Map },
+  { key: 'estatisticas', label: 'Estatísticas', icon: ChartColumnIncreasing },
+  { key: 'favoritos', label: 'Favoritos', icon: Heart },
+  { key: 'definicoes', label: 'Definições', icon: Settings2 },
+] as const
+type Page = typeof navigation[number]['key']
+type Editor = { kind: 'route'; value: Route; editing: boolean } | { kind: 'trip'; value: Trip; editing: boolean } |
+  { kind: 'category'; value: Category; editing: boolean }
+const cachedAccountKey = 'rotas-nl-active-account'
+
+function readCachedAccount() {
+  try { return cloud ? localStorage.getItem(cachedAccountKey) ?? undefined : undefined }
+  catch { return undefined }
+}
+
+function readPage() {
+  const [key, id] = location.hash.slice(1).split('/')
+  return { page: navigation.find(entry => entry.key === key)?.key ?? 'inicio', id }
+}
+
+export function App() {
+  const [session, setSession] = useState<Session | null>(null)
+  const [account, setAccount] = useState(readCachedAccount)
+  const [checking, setChecking] = useState(!!cloud && navigator.onLine)
+  useEffect(() => {
+    if (!cloud) return
+    const client = cloud
+    let alive = true
+    const { data } = client.auth.onAuthStateChange((event, session) => {
+      if (!alive) return
+      setSession(session)
+      setChecking(false)
+      if (session?.user.id) {
+        setAccount(session.user.id)
+        try { localStorage.setItem(cachedAccountKey, session.user.id) } catch { /* Session remains usable. */ }
+      } else if (event === 'SIGNED_OUT') {
+        setAccount(undefined)
+        try { localStorage.removeItem(cachedAccountKey) } catch { /* Sign-out still closes the library. */ }
+      }
+    })
+    const reconnect = () => { void client.auth.getSession().catch(() => undefined) }
+    window.addEventListener('online', reconnect)
+    return () => { alive = false; data.subscription.unsubscribe(); window.removeEventListener('online', reconnect) }
+  }, [])
+  if (checking) return <div className="initial-load"><img src="/icon-192.png" alt="" /><p role="status">A abrir Rotas NL…</p></div>
+  const libraryAccount = session?.user.id ?? account
+  const closeCachedLibrary = () => {
+    setAccount(undefined)
+    try { localStorage.removeItem(cachedAccountKey) } catch { /* The active library is already closed. */ }
+  }
+  return <LibraryApp key={libraryAccount ?? 'local'} session={session} account={libraryAccount} closeCachedLibrary={closeCachedLibrary} />
+}
+
+function LibraryApp({ session, account, closeCachedLibrary }: { session: Session | null; account?: string; closeCachedLibrary: () => void }) {
+  const storage = useLibrary(account, !!session)
+  const [location, setLocation] = useState(readPage)
+  const [editor, setEditor] = useState<Editor>()
+  const [toast, setToast] = useState<{ message: string; error: boolean }>()
+  const [mapSelected, setMapSelected] = useState('')
+  const { page, id } = location
+  const { library } = storage
+  const routes = active(library.routes), trips = active(library.trips), categories = categoriesFor(library)
+  const settings = library.user_settings.find(value => value.id === defaultSettings.id && !value.deleted) ?? defaultSettings
+  const route = routes.find(route => route.id === id)
+  const trip = trips.find(trip => trip.id === id)
+  const nav = navigation.find(entry => entry.key === page)!
+  const mapsEnabled = settings.mapsEnabled
+
+  useEffect(() => {
+    const update = () => { setLocation(readPage()); window.scrollTo({ top: 0, behavior: 'instant' }) }
+    window.addEventListener('hashchange', update)
+    return () => window.removeEventListener('hashchange', update)
+  }, [])
+  useEffect(() => {
+    document.documentElement.dataset.theme = settings.theme
+    const system = window.matchMedia('(prefers-color-scheme: dark)')
+    const color = () => {
+      const dark = settings.theme === 'dark' || (settings.theme === 'system' && system.matches)
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#101d1c' : '#0c2424')
+    }
+    color()
+    system.addEventListener('change', color)
+    return () => system.removeEventListener('change', color)
+  }, [settings.theme])
+  useEffect(() => {
+    if (!toast) return
+    const time = window.setTimeout(() => setToast(undefined), toast.error ? 9500 : 5000)
+    return () => window.clearTimeout(time)
+  }, [toast])
+
+  function notify(message: string, error = false) { setToast({ message, error }) }
+  function go(section: Page, entity?: string) {
+    const hash = '#' + section + (entity ? '/' + entity : '')
+    if (window.location.hash !== hash) window.location.hash = hash
+    else window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  const persist = async (message: string, operation: Promise<unknown>) => {
+    try { await operation; if (message) notify(message) }
+    catch (error) { notify(error instanceof Error ? error.message : 'A alteração não pôde ser guardada.', true) }
+  }
+  const setSettings = (patch: Partial<Settings>) => void persist('', storage.save({ kind: 'user_settings', value: { ...settings, ...patch } }))
+  const onLayout = (layout: Settings['layout']) => setSettings({ layout })
+  function addRoute(tripId = '') { setEditor({ kind: 'route', value: { ...newRoute(), tripId }, editing: false }) }
+  const addTrip = () => setEditor({ kind: 'trip', value: newTrip(), editing: false })
+  const routeActions: RouteActions = {
+    view: route => go('trajetos', route.id),
+    edit: route => setEditor({ kind: 'route', value: route, editing: true }),
+    duplicate: route => {
+      setEditor({ kind: 'route', value: duplicateRoute(route), editing: false })
+    },
+    favorite: route => void persist(route.favorite ? 'Removido dos favoritos.' : 'Adicionado aos favoritos.',
+      storage.patchRoute(route.id, { favorite: !route.favorite })),
+    complete: route => void persist('Trajeto marcado como realizado.',
+      storage.patchRoute(route.id, { status: 'Realizado', completed: route.completed || today() })),
+    remove: route => {
+      if (!window.confirm(`Eliminar «${route.name}»?`)) return
+      void persist('Trajeto eliminado.', storage.patchRoute(route.id, { deleted: true }).then(() => {
+        if (id === route.id) go('trajetos')
+      }))
+    },
+    share: route => {
+      const url = openUrl(route)
+      if (!url) return
+      void (async () => {
+        try {
+          if (navigator.share) await navigator.share({ title: route.name, url })
+          else { await navigator.clipboard.writeText(url); notify('Link copiado.') }
+        } catch (error) { if ((error as Error).name !== 'AbortError') notify('Não foi possível partilhar este link.', true) }
+      })()
+    },
+    opened: route => void persist('', storage.touchRoute(route.id)),
+    export: (route, ext) => {
+      try { download(route.name + '.' + ext, exportRoute(route, ext), ext === 'gpx' ? 'application/gpx+xml' : 'application/vnd.google-earth.kml+xml') }
+      catch (error) { notify((error as Error).message, true) }
+    },
+  }
+  const onCsv = (selected: Route[]) => download('rotas-nl.csv', exportCsv(selected, { ...library, categories }), 'text/csv;charset=utf-8')
+  const removeTrip = (trip: Trip) => {
+    if (!window.confirm(`Eliminar «${trip.name}»? Os trajetos ficam na tua biblioteca.`)) return
+    void persist('Viagem eliminada.', storage.save(
+      { kind: 'trips', value: { ...trip, deleted: true } },
+      ...routes.filter(route => route.tripId === trip.id).map(route => ({ kind: 'routes' as const, value: { ...route, tripId: '', stage: '' } })),
+    ).then(() => go('viagens')))
+  }
+  const removeCategory = (category: Category) => {
+    if (!window.confirm(`Eliminar a categoria «${category.name}»?`)) return
+    void persist('Categoria eliminada.', storage.save(
+      { kind: 'categories', value: { ...category, deleted: true } },
+      ...routes.filter(route => route.categoryId === category.id).map(route => ({ kind: 'routes' as const, value: { ...route, categoryId: '' } })),
+    ))
+  }
+  const restoreBackup = async (file: File) => {
+    const source = await readBackup(file)
+    if (!window.confirm('Restaurar os registos da cópia? Os registos com o mesmo identificador serão substituídos.')) return
+    await storage.save(...kinds.flatMap(kind => source[kind].map(value => ({ kind, value }))))
+    notify('Cópia de segurança restaurada.')
+  }
+  const importFile = async (file: File) => {
+    const incoming = await importGeo(file)
+    const key = (route: Route) => JSON.stringify([route.name, route.tracks,
+      [route.origin, ...route.waypoints, route.destination].map(point => [point.label, point.coords])])
+    const existing = new Set(routes.filter(route => route.source === 'file').map(key))
+    const changes = incoming.filter(route => {
+      const signature = key(route)
+      if (existing.has(signature)) return false
+      existing.add(signature)
+      return true
+    })
+    if (!changes.length) { notify('Os trajetos deste ficheiro já estão guardados.'); return }
+    await storage.save(...changes.map(value => ({ kind: 'routes' as const, value })))
+    notify(changes.length === 1 ? 'Trajeto importado.' : `${changes.length} trajetos importados.`)
+    go('trajetos')
+  }
+
+  let content: ReactNode
+  if (!storage.ready) content = <div className="panel"><Empty title={storage.status === 'Armazenamento indisponível' ?
+    'Armazenamento indisponível' : 'A carregar a biblioteca…'} /></div>
+  else if (page === 'inicio') content = <Dashboard routes={routes} trips={trips} categories={categories} layout={settings.layout}
+    onLayout={onLayout} actions={routeActions} add={() => addRoute()} addTrip={addTrip} openRoutes={() => go('trajetos')}
+    openTrips={() => go('viagens')} openFavorites={() => go('favoritos')} openTrip={trip => go('viagens', trip.id)} />
+  else if (page === 'trajetos' && route) content = <RouteDetail key={route.id} route={route} actions={routeActions}
+    category={categories.find(item => item.id === route.categoryId)} trip={trips.find(item => item.id === route.tripId)}
+    token={session?.access_token} mapsEnabled={mapsEnabled} />
+  else if (page === 'trajetos' || page === 'favoritos') content = <RouteLibrary key={page} routes={routes} categories={categories}
+    trips={trips} favorites={page === 'favoritos'} layout={settings.layout} onLayout={onLayout} actions={routeActions} add={() => addRoute()} onCsv={onCsv} />
+  else if (page === 'viagens' && trip) content = <TripDetail key={trip.id} trip={trip} routes={routes} actions={routeActions}
+    mapsEnabled={mapsEnabled} add={() => addRoute(trip.id)} edit={() => setEditor({ kind: 'trip', value: trip, editing: true })}
+    remove={() => removeTrip(trip)} reorder={ordered => {
+      const start = Date.now()
+      void persist('Ordem atualizada.', storage.save(...ordered.map((value, index) => ({
+        kind: 'routes' as const, value: { ...value, position: start + index - ordered.length },
+      }))))
+    }} />
+  else if (page === 'viagens') content = <TripLibrary trips={trips} routes={routes} add={addTrip} view={trip => go('viagens', trip.id)} />
+  else if (page === 'estatisticas') content = <Statistics routes={routes} categories={categories} trips={trips} />
+  else if (page === 'mapa') {
+    const selected = routes.find(route => route.id === mapSelected)
+    const mapRoutes = selected ? [selected] : routes.filter(route => route.tracks.length ||
+      [route.origin, ...route.waypoints, route.destination].some(point => point.coords))
+    content = <>
+      <PageTitle title="Mapa" detail="Explora os teus percursos com coordenadas ou traçados guardados." actions={selected &&
+        <button className="button secondary" onClick={() => routeActions.view(selected)}>Consultar percurso</button>} />
+      <div className="map-select panel"><label htmlFor="map-route">Trajeto</label>
+        <select id="map-route" value={selected?.id ?? ''} onChange={event => setMapSelected(event.target.value)}>
+          <option value="">Todos os trajetos</option>{routes.map(route => <option key={route.id} value={route.id}>{route.name}</option>)}
+        </select>{selected && <OpenGoogle route={selected} actions={routeActions} />}</div>
+      <div className="overview-map"><MapPanel routes={mapRoutes} enabled={mapsEnabled} /></div>
+    </>
+  } else content = <SettingsPage settings={settings} onSettings={setSettings} session={session} cachedAccount={!!account}
+    closeCachedLibrary={closeCachedLibrary} library={storage} categories={categories}
+    addCategory={() => setEditor({ kind: 'category', value: { ...createEntity(), name: '', color: '#14806f', icon: 'pin' }, editing: false })}
+    editCategory={category => setEditor({ kind: 'category', value: category, editing: true })} removeCategory={removeCategory} notify={notify}
+    importFile={importFile} restoreBackup={restoreBackup} exportBackup={() => download('rotas-nl-' + today() + '.json',
+      JSON.stringify({ app: 'Rotas NL', version: 1, exportedAt: new Date().toISOString(), library }, null, 2), 'application/json')} />
+
+  const close = () => setEditor(undefined)
+  const detailed = !!(route || trip)
+  return <div className="app-shell">
+    <a href="#main" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus() }}>Saltar para o conteúdo</a>
+    <aside className="sidebar">
+      <a href="#inicio" className="brand" aria-label="Rotas NL, Início"><img src="/icon-192.png" alt="" /><span><strong>Rotas NL</strong><small>Biblioteca de viagens</small></span></a>
+      <nav aria-label="Menu principal" className="side-nav">
+        <p className="nav-label">A TUA BIBLIOTECA</p>
+        {navigation.slice(0, -1).map(item => <a key={item.key} href={'#' + item.key} aria-current={page === item.key ? 'page' : undefined}>
+          <item.icon size={19} />{item.label}</a>)}
+        <div className="nav-divider" />
+        <a href="#definicoes" aria-current={page === 'definicoes' ? 'page' : undefined}><Settings2 size={19} />Definições</a>
+      </nav>
+      <div className="sidebar-bottom">
+        <button className="button primary side-add" disabled={!storage.ready} onClick={() => addRoute()}><Plus size={20} /> Novo trajeto</button>
+        <a href="#definicoes" className="side-status">
+          <span className="status-symbol">{session ? <Cloud size={17} /> : <CloudOff size={17} />}</span>
+          <span><strong>{account ? 'A tua conta' : 'Biblioteca local'}</strong><small>{storage.status}</small></span>
+        </a>
+      </div>
+    </aside>
+    <header className="topbar">
+      <a className="mobile-brand" href="#inicio"><img src="/icon-192.png" alt="" /><strong>Rotas NL</strong></a>
+      <div className="breadcrumb"><span>Biblioteca</span><ChevronRight size={15} /><strong>{nav.label}</strong></div>
+      <div className="actions">
+        <a href="#definicoes" className="icon-button desktop-quick" aria-label="Definições e ajuda" title="Definições e ajuda"><CircleHelp size={19} /></a>
+        <button className="button top-add" disabled={!storage.ready} onClick={() => addRoute()} aria-label="Novo trajeto"><Plus size={20} /><span>Novo trajeto</span></button>
+      </div>
+    </header>
+    <main className="main" id="main" tabIndex={-1}>
+      {detailed && <button className="text-button back" onClick={() => go(page)}><ArrowLeft size={17} /> Voltar a {nav.label.toLowerCase()}</button>}
+      {content}
+    </main>
+    <nav className="bottom-nav" aria-label="Menu principal">
+      {navigation.map(item => <a key={item.key} href={'#' + item.key} aria-current={page === item.key ? 'page' : undefined}>
+        <item.icon size={19} /><span>{item.label}</span></a>)}
+    </nav>
+    {editor?.kind === 'route' && <RouteEditor key={editor.value.id} initial={editor.value} editing={editor.editing} categories={categories}
+      trips={trips} token={session?.access_token} mapsEnabled={mapsEnabled} onClose={close} onSave={async value => {
+        await storage.saveChecked({ kind: 'routes', value }, editor.editing ? editor.value.updatedAt : undefined)
+        close(); notify(editor.editing ? 'Trajeto atualizado.' : 'Trajeto guardado.')
+        if (!editor.editing && page !== 'inicio' && page !== 'viagens') go('trajetos', value.id)
+      }} />}
+    {editor?.kind === 'trip' && <TripEditor key={editor.value.id} initial={editor.value} editing={editor.editing} onClose={close} onSave={async value => {
+      await storage.saveChecked({ kind: 'trips', value }, editor.editing ? editor.value.updatedAt : undefined)
+      close(); go('viagens', value.id); notify(editor.editing ? 'Viagem atualizada.' : 'Viagem criada.')
+    }} />}
+    {editor?.kind === 'category' && <CategoryEditor key={editor.value.id} initial={editor.value} editing={editor.editing} onClose={close} onSave={async value => {
+      if (categories.some(item => item.id !== value.id && normalize(item.name) === normalize(value.name))) throw new Error('Já existe uma categoria com esse nome.')
+      await storage.saveChecked({ kind: 'categories', value }, editor.editing ? editor.value.updatedAt : undefined)
+      close(); notify('Categoria guardada.')
+    }} />}
+    {toast && <div className={`toast ${toast.error ? 'toast-error' : ''}`} role={toast.error ? 'alert' : 'status'}>
+      {toast.error ? <CircleHelp size={19} /> : <MapPinned size={19} />}<span>{toast.message}</span>
+      <button className="icon-button" aria-label="Fechar mensagem" onClick={() => setToast(undefined)}><X size={16} /></button>
+    </div>}
+  </div>
+}

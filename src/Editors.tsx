@@ -1,0 +1,280 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ChevronDown, ChevronUp, Link2, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { interpretLink, compute, routeKey, type Computed } from './google.ts'
+import { googleLink } from './links.ts'
+import { categoryIcons, coordinates, duration, km, modes, newPoint, pointValue, statuses, today, type Category, type CategoryIcon, type Mode, type Point, type Route, type Status, type Trip } from './model.ts'
+import { MapPanel } from './MapPanel.tsx'
+import { Field, Modal, PhotoField, categoryGlyphs, categoryIconLabels } from './ui.tsx'
+
+const numeric = (value: string) => value === '' ? undefined : Number(value)
+const message = (error: unknown) => error instanceof Error ? error.message : 'Não foi possível guardar a alteração.'
+
+function useForm() {
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const run = async (label: string, operation: () => Promise<void>) => {
+    setError(''); setBusy(label)
+    try { await operation() }
+    catch (error) { setError(message(error)) }
+    finally { setBusy('') }
+  }
+  return { busy, error, run }
+}
+
+function CoordinatesInput({ point, onChange, id }: { point: Point; onChange: (point: Point) => void; id?: string }) {
+  const current = point.coords ? point.coords.lat + ', ' + point.coords.lng : ''
+  const [text, setText] = useState(current)
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (document.activeElement !== input.current) {
+      input.current?.setCustomValidity('')
+      setText(current)
+    }
+  }, [current])
+  return <input ref={input} id={id} value={text} placeholder="38.72, -9.14" maxLength={80}
+    onBlur={event => { if (event.currentTarget.validity.valid) setText(current) }}
+    onChange={event => {
+      const next = event.currentTarget.value
+      const coords = coordinates(next)
+      event.currentTarget.setCustomValidity(!next.trim() || coords ? '' : 'Introduz latitude e longitude separadas por vírgula.')
+      setText(next)
+      if (!next.trim() || coords) onChange({ ...point, coords })
+    }} />
+}
+
+export function RouteEditor({ initial, editing, categories, trips, token, mapsEnabled, onSave, onClose }: {
+  initial: Route; editing: boolean; categories: Category[]; trips: Trip[]; token?: string; mapsEnabled: boolean
+  onSave: (route: Route) => Promise<void>; onClose: () => void
+}) {
+  const [route, setRoute] = useState(initial)
+  const [feedback, setFeedback] = useState('')
+  const [showPreview, setShowPreview] = useState(false)
+  const [computed, setComputed] = useState<{ key: string; value: Computed }>()
+  const { busy, error, run } = useForm()
+  const result = computed?.key === routeKey(route) ? computed.value : undefined
+  const set = <K extends keyof Route,>(key: K, value: Route[K]) => setRoute(current => ({ ...current, [key]: value }))
+  const close = () => {
+    if (!busy && (route === initial || window.confirm('Descartar as alterações deste trajeto?'))) onClose()
+  }
+  const save = (event: FormEvent) => {
+    event.preventDefault()
+    void run('save', async () => {
+      const link = route.originalUrl.trim()
+      if (!route.name.trim()) throw new Error('Introduz um nome para o trajeto.')
+      if (link && !googleLink(link)) throw new Error('Introduz um link HTTPS válido do Google Maps.')
+      if (route.waypoints.some(point => !pointValue(point))) throw new Error('Preenche ou remove os pontos de passagem em branco.')
+      const alreadyImported = route.source === 'file'
+      const legs = [route.origin, ...route.waypoints]
+      const legTotal = (key: 'km' | 'min') => legs.every(point => point[key] !== undefined)
+        ? legs.reduce((total, point) => total + point[key]!, 0) : undefined
+      await onSave({
+        ...route, name: route.name.trim(), originalUrl: link,
+        source: alreadyImported ? 'file' : link ? 'link' : 'manual',
+        distance: route.distance ?? legTotal('km'), duration: route.duration ?? legTotal('min'),
+        completed: route.status === 'Realizado' ? route.completed || today() : route.completed,
+      })
+    })
+  }
+  const fromLink = () => void run('link', async () => {
+    setFeedback('')
+    const link = route.originalUrl.trim()
+    const points = await interpretLink(link)
+    if (!points.origin && !points.destination && !points.waypoints.length) {
+      setFeedback('Este link não indica os pontos num formato legível. Podes preenchê-los abaixo.')
+      return
+    }
+    setRoute(current => ({
+      ...current,
+      origin: points.origin ? newPoint(points.origin) : current.origin,
+      destination: points.destination ? newPoint(points.destination) : current.destination,
+      waypoints: points.waypoints.map(point => newPoint(point)),
+    }))
+    setFeedback('Confirma os pontos identificados antes de guardar.')
+    setShowPreview(true)
+  })
+  const recalculate = () => void run('google', async () => {
+    if (!token) throw new Error('Inicia sessão nas Definições para usar o cálculo Google.')
+    if (result) return
+    const value = await compute(route, token)
+    setComputed({ key: routeKey(route), value })
+    setShowPreview(true)
+  })
+  const points = [route.origin, ...route.waypoints, route.destination]
+  function editPoint(index: number, point: Point) {
+    if (index === 0) set('origin', point)
+    else if (index === points.length - 1) set('destination', point)
+    else set('waypoints', route.waypoints.map((previous, i) => i === index - 1 ? point : previous))
+  }
+  function movePoint(from: number, to: number) {
+    const next = [...route.waypoints]
+    ;[next[from], next[to]] = [next[to], next[from]]
+    set('waypoints', next.map(point => ({ ...point, km: undefined, min: undefined })))
+    set('origin', { ...route.origin, km: undefined, min: undefined })
+  }
+  const updateLabel = (point: Point, label: string) => ({
+    ...point, label, coords: coordinates(label) ?? (coordinates(point.label) ? undefined : point.coords),
+  })
+  return <Modal title={editing ? 'Editar trajeto' : 'Adicionar trajeto'} subtitle="Guarda um link do Google Maps ou preenche os dados do percurso." close={close} wide>
+    <form onSubmit={save} className="form-shell">
+      <fieldset className="modal-body form-grid" disabled={!!busy}>
+        <div className="link-box full">
+          <Field label="Link original do Google Maps" wide>
+            <input inputMode="url" value={route.originalUrl} maxLength={16000} placeholder="https://maps.app.goo.gl/…"
+              onChange={event => { set('originalUrl', event.target.value); setFeedback('') }} />
+          </Field>
+          <button type="button" className="button secondary" disabled={!route.originalUrl.trim()} onClick={fromLink}>
+            <Link2 size={17} />{busy === 'link' ? 'A interpretar…' : 'Interpretar link'}
+          </button>
+          {feedback && <p className="form-hint" role="status">{feedback}</p>}
+        </div>
+        <Field label="Nome do trajeto" wide><input required maxLength={180} value={route.name} placeholder="Nome do percurso"
+          onChange={event => set('name', event.target.value)} /></Field>
+        <Field label="Categoria"><select value={route.categoryId} onChange={event => set('categoryId', event.target.value)}>
+          <option value="">Sem categoria</option>{categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
+        </select></Field>
+        <Field label="Estado"><select value={route.status} onChange={event => set('status', event.target.value as Status)}>
+          {statuses.map(status => <option key={status}>{status}</option>)}</select></Field>
+        <div className="full edit-section">
+          <div className="section-line"><h3>Percurso</h3>
+            <button type="button" className="button secondary small" onClick={() => set('waypoints', [...route.waypoints, newPoint()])}><Plus size={16} /> Ponto de passagem</button>
+          </div>
+          <div className="point-editor">
+            {points.map((point, index) => {
+              const first = index === 0, last = index === points.length - 1
+              const label = first ? 'Partida' : last ? 'Destino' : 'Ponto ' + index
+              return <div className="point-edit-row" key={point.id}>
+                <span className={`point-marker ${first ? 'start' : last ? 'finish' : ''}`}>{first ? 'P' : last ? 'D' : index}</span>
+                <div className="point-detail-edit form-grid">
+                  <Field label={label} wide><input value={point.label} maxLength={300} placeholder="Localidade ou coordenadas"
+                    onChange={event => editPoint(index, updateLabel(point, event.target.value))} /></Field>
+                  <Field label="Coordenadas" wide><CoordinatesInput point={point} onChange={value => editPoint(index, value)} /></Field>
+                  {!last && <>
+                    <Field label="Distância até ao próximo (km)"><input type="number" min="0" step="any" value={point.km ?? ''}
+                       onChange={event => editPoint(index, { ...point, km: numeric(event.target.value) })} /></Field>
+                    <Field label="Duração até ao próximo (min)"><input type="number" min="0" step="any" value={point.min ?? ''}
+                       onChange={event => editPoint(index, { ...point, min: numeric(event.target.value) })} /></Field>
+                  </>}
+                </div>
+                {!first && !last && <div className="point-actions">
+                  <button type="button" className="icon-button" aria-label={`Subir ponto ${index}`} disabled={index === 1}
+                    onClick={() => movePoint(index - 1, index - 2)}><ChevronUp size={15} /></button>
+                  <button type="button" className="icon-button" aria-label={`Descer ponto ${index}`} disabled={index === route.waypoints.length}
+                    onClick={() => movePoint(index - 1, index)}><ChevronDown size={15} /></button>
+                  <button type="button" className="icon-button danger-text" aria-label={`Remover ponto ${index}`} onClick={() => {
+                    set('waypoints', route.waypoints.filter((_, i) => i !== index - 1).map(point => ({ ...point, km: undefined, min: undefined })))
+                    set('origin', { ...route.origin, km: undefined, min: undefined })
+                  }}><Trash2 size={15} /></button>
+                </div>}
+              </div>
+            })}
+          </div>
+          <div className="actions">
+            <button type="button" className="button secondary" onClick={() => setShowPreview(value => !value)}>{showPreview ? 'Ocultar pré-visualização' : 'Pré-visualizar'}</button>
+            {mapsEnabled && <button type="button" className="button secondary" disabled={!pointValue(route.origin) || !pointValue(route.destination) || !!result}
+              onClick={recalculate}><Sparkles size={16} />{busy === 'google' ? 'A calcular…' : 'Calcular com a Google'}</button>}
+          </div>
+          {result && <p className="notice" role="status">Estimativa recalculada pela Google · {km(result.km)} · {duration(result.min)}. Disponível nesta sessão.</p>}
+          {showPreview && <MapPanel routes={[route]} calculated={result} enabled={mapsEnabled} fullscreen={false} />}
+          {route.tracks.length > 0 && <p className="form-hint">Traçado importado de um ficheiro. Os pontos podem ser editados separadamente.</p>}
+        </div>
+        <Field label="Distância total (km)"><input type="number" min="0" step="any" value={route.distance ?? ''}
+          onChange={event => set('distance', numeric(event.target.value))} /></Field>
+        <Field label="Duração estimada (min)"><input type="number" min="0" step="any" value={route.duration ?? ''}
+          onChange={event => set('duration', numeric(event.target.value))} /></Field>
+        <Field label="Tempo para paragens (min)"><input type="number" min="0" step="any" value={route.stops ?? ''}
+          onChange={event => set('stops', numeric(event.target.value))} /></Field>
+        <Field label="Data prevista"><input type="date" value={route.planned} onChange={event => set('planned', event.target.value)} /></Field>
+        <Field label="Data de realização"><input type="date" value={route.completed} onChange={event => set('completed', event.target.value)} /></Field>
+        <Field label="Viagem"><select value={route.tripId} onChange={event => set('tripId', event.target.value)}>
+          <option value="">Sem viagem</option>{trips.map(trip => <option key={trip.id} value={trip.id}>{trip.name}</option>)}
+        </select></Field>
+        {route.tripId && <Field label="Dia ou etapa"><input value={route.stage} maxLength={120} placeholder="Dia 1"
+          onChange={event => set('stage', event.target.value)} /></Field>}
+        <Field label="Descrição" wide><textarea value={route.description} maxLength={10000} onChange={event => set('description', event.target.value)} /></Field>
+        <Field label="Notas pessoais" wide><textarea value={route.notes} maxLength={12000} onChange={event => set('notes', event.target.value)} /></Field>
+        <PhotoField value={route.cover} onChange={value => set('cover', value)} />
+        <div className="edit-section full">
+          <h3>Preferências de navegação</h3>
+          <Field label="Transporte"><select value={route.mode} onChange={event => set('mode', event.target.value as Mode)}>
+            {Object.entries(modes).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+          </select></Field>
+          <div className="checks">
+            {([['tolls', 'Evitar portagens'], ['highways', 'Evitar autoestradas'], ['ferries', 'Evitar ferries'],
+              ['scenic', 'Preferir estradas panorâmicas'], ['favorite', 'Adicionar aos favoritos']] as const).map(([key, label]) =>
+              <label key={key}><input type="checkbox" checked={route[key]} onChange={event => set(key, event.target.checked)} />{label}</label>)}
+          </div>
+          {route.scenic && <p className="form-hint">Adiciona pontos de passagem nas estradas panorâmicas que queres percorrer.</p>}
+        </div>
+      </fieldset>
+      <div className="modal-foot">{error && <p className="error" role="alert">{error}</p>}
+        <button type="button" className="button secondary" onClick={close} disabled={!!busy}>Cancelar</button>
+        <button className="button primary" disabled={!!busy}>{busy === 'save' ? 'A guardar…' : 'Guardar trajeto'}</button>
+      </div>
+    </form>
+  </Modal>
+}
+
+export function TripEditor({ initial, editing, onSave, onClose }: { initial: Trip; editing: boolean; onSave: (trip: Trip) => Promise<void>; onClose: () => void }) {
+  const [trip, setTrip] = useState(initial)
+  const { busy, error, run } = useForm()
+  const set = <K extends keyof Trip,>(key: K, value: Trip[K]) => setTrip(current => ({ ...current, [key]: value }))
+  const close = () => { if (!busy && (trip === initial || window.confirm('Descartar as alterações desta viagem?'))) onClose() }
+  return <Modal title={editing ? 'Editar viagem' : 'Nova viagem'} subtitle="Reúne os trajetos de uma viagem e organiza-os por dia ou etapa." close={close}>
+    <form className="form-shell" onSubmit={event => {
+      event.preventDefault()
+      void run('save', async () => {
+        if (!trip.name.trim()) throw new Error('Introduz um nome para a viagem.')
+        if (trip.start && trip.end && trip.end < trip.start) throw new Error('O fim deve ser igual ou posterior ao início.')
+        await onSave({ ...trip, name: trip.name.trim() })
+      })
+    }}>
+      <fieldset className="modal-body form-grid" disabled={!!busy}>
+        <Field label="Nome" wide><input required value={trip.name} maxLength={180} onChange={event => set('name', event.target.value)} /></Field>
+        <Field label="Destino"><input value={trip.destination} maxLength={300} onChange={event => set('destination', event.target.value)} /></Field>
+        <Field label="Estado"><select value={trip.status} onChange={event => set('status', event.target.value as Status)}>
+          {statuses.map(status => <option key={status}>{status}</option>)}</select></Field>
+        <Field label="Data de início"><input type="date" value={trip.start} onChange={event => set('start', event.target.value)} /></Field>
+        <Field label="Data de fim"><input type="date" min={trip.start || undefined} value={trip.end} onChange={event => set('end', event.target.value)} /></Field>
+        <Field label="Descrição" wide><textarea value={trip.description} maxLength={10000} onChange={event => set('description', event.target.value)} /></Field>
+        <Field label="Notas gerais" wide><textarea value={trip.notes} maxLength={12000} onChange={event => set('notes', event.target.value)} /></Field>
+        <PhotoField value={trip.cover} onChange={value => set('cover', value)} />
+      </fieldset>
+      <div className="modal-foot">{error && <p role="alert" className="error">{error}</p>}
+        <button type="button" className="button secondary" onClick={close} disabled={!!busy}>Cancelar</button>
+        <button className="button primary" disabled={!!busy}>{busy ? 'A guardar…' : 'Guardar viagem'}</button>
+      </div>
+    </form>
+  </Modal>
+}
+
+export function CategoryEditor({ initial, editing, onSave, onClose }: { initial: Category; editing: boolean; onSave: (value: Category) => Promise<void>; onClose: () => void }) {
+  const [category, setCategory] = useState(initial)
+  const { busy, error, run } = useForm()
+  const set = <K extends keyof Category,>(key: K, value: Category[K]) => setCategory(current => ({ ...current, [key]: value }))
+  return <Modal title={editing ? 'Editar categoria' : 'Nova categoria'} close={onClose}>
+    <form className="form-shell" onSubmit={event => {
+      event.preventDefault()
+      void run('save', async () => {
+        if (!category.name.trim()) throw new Error('Introduz um nome para a categoria.')
+        await onSave({ ...category, name: category.name.trim() })
+      })
+    }}>
+      <fieldset className="modal-body form-grid" disabled={!!busy}>
+        <Field label="Nome"><input required value={category.name} maxLength={80} onChange={event => set('name', event.target.value)} /></Field>
+        <Field label="Cor"><input type="color" value={category.color} onChange={event => set('color', event.target.value)} /></Field>
+        <div className="full">
+          <p className="control-label">Ícone</p>
+          <div className="icon-options" aria-label="Ícone da categoria">{categoryIcons.map(icon => {
+            const Icon = categoryGlyphs[icon]
+            return <button key={icon} className="icon-button" type="button" aria-label={categoryIconLabels[icon]}
+              title={categoryIconLabels[icon]} aria-pressed={category.icon === icon} onClick={() => set('icon', icon as CategoryIcon)}><Icon size={20} /></button>
+          })}</div>
+        </div>
+      </fieldset>
+      <div className="modal-foot">{error && <p role="alert" className="error">{error}</p>}
+        <button type="button" className="button secondary" disabled={!!busy} onClick={onClose}>Cancelar</button>
+        <button className="button primary" disabled={!!busy}>{busy ? 'A guardar…' : 'Guardar categoria'}</button>
+      </div>
+    </form>
+  </Modal>
+}

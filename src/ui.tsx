@@ -1,0 +1,100 @@
+import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { Bike, CarFront, Compass, BriefcaseBusiness, Footprints, MapPin, Flag, Palmtree, X, ImagePlus, Plus, MapPinned, Mountain } from 'lucide-react'
+import type { Category, CategoryIcon, Status } from './model.ts'
+import { readPhoto } from './transfer.ts'
+
+export const categoryGlyphs = {
+  bike: Bike, car: CarFront, palm: Palmtree, compass: Compass, briefcase: BriefcaseBusiness,
+  cycle: Bike, foot: Footprints, pin: MapPin, flag: Flag,
+}
+export const categoryIconLabels: Record<CategoryIcon, string> = {
+  bike: 'Mota', car: 'Carro', palm: 'Palmeira', compass: 'Bússola', briefcase: 'Mala',
+  cycle: 'Bicicleta', foot: 'Pegadas', pin: 'Marcador', flag: 'Bandeira',
+}
+
+export function Modal({ title, subtitle, children, close, wide = false }: {
+  title: string; subtitle?: string; children: ReactNode; close: () => void; wide?: boolean
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const id = useId()
+  useEffect(() => {
+    const node = ref.current
+    node?.showModal()
+    return () => { node?.close() }
+  }, [])
+  return <dialog ref={ref} className={`modal ${wide ? 'modal-wide' : ''}`} aria-labelledby={id}
+    onCancel={event => { event.preventDefault(); close() }}>
+    <div className="modal-head">
+      <div><h2 id={id}>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
+      <button className="icon-button" type="button" aria-label="Fechar" onClick={close}><X size={20} /></button>
+    </div>
+    {children}
+  </dialog>
+}
+
+export function Field({ label, children, wide = false, hint }: {
+  label: string; children: ReactElement<{ id?: string; 'aria-describedby'?: string }>; wide?: boolean; hint?: string
+}) {
+  const id = useId()
+  return <div className={`field ${wide ? 'full' : ''}`}>
+    <label htmlFor={id}>{label}</label>
+    {cloneElement(children, { id, 'aria-describedby': hint ? id + '-hint' : undefined })}
+    {hint && <small id={id + '-hint'}>{hint}</small>}
+  </div>
+}
+
+export function PhotoField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  return <div className="photo-field full">
+    {value && <img src={value} alt="Pré-visualização da capa" />}
+    <label className="button secondary upload"><ImagePlus size={17} /> {loading ? 'A preparar…' : value ? 'Alterar capa' : 'Adicionar capa'}
+      <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" disabled={loading}
+        onChange={async event => {
+          const file = event.currentTarget.files?.[0]
+          event.currentTarget.value = ''
+          if (!file) return
+          setError('')
+          setLoading(true)
+          try { onChange(await readPhoto(file)) }
+          catch (error) { setError((error as Error).message) }
+          finally { setLoading(false) }
+        }} />
+    </label>
+    {value && <button className="button ghost" type="button" onClick={() => onChange('')}>Remover capa</button>}
+    {error && <p role="alert" className="error">{error}</p>}
+  </div>
+}
+
+export function Empty({ icon, title, text, action, onAction, compact }: {
+  icon?: ReactNode; title: string; text?: string; action?: string; onAction?: () => void; compact?: boolean
+}) {
+  return <div className={`empty ${compact ? 'empty-compact' : ''}`}>
+    <div className="empty-icon">{icon ?? <MapPinned size={24} />}</div>
+    <div><h3>{title}</h3>{text && <p>{text}</p>}</div>
+    {action && <button className="button secondary" onClick={onAction}><Plus size={17} />{action}</button>}
+  </div>
+}
+
+export function StatusTag({ status }: { status: Status }) {
+  const color = { 'Por planear': 'neutral', Planeado: 'blue', 'Em curso': 'gold', Realizado: 'green' }[status]
+  return <span className={`tag tag-${color}`}>{status}</span>
+}
+export function CategoryTag({ category }: { category?: Category }) {
+  if (!category) return null
+  const Icon = categoryGlyphs[category.icon] ?? Flag
+  return <span className="tag category-tag"><Icon size={13} style={{ color: category.color }} />{category.name}</span>
+}
+
+export function Cover({ src, kind = 'route' }: { src?: string; kind?: 'route' | 'trip' }) {
+  return <div className={`cover cover-${kind}`}>{src ? <img src={src} alt="" loading="lazy" /> : <div className="cover-icon">
+    {kind === 'trip' ? <Mountain size={29} /> : <MapPinned size={28} />}
+  </div>}</div>
+}
+
+export function PageTitle({ title, detail, actions }: { title: string; detail?: string; actions?: ReactNode }) {
+  return <div className="page-title">
+    <div><h1>{title}</h1>{detail && <p>{detail}</p>}</div>
+    {actions && <div className="actions">{actions}</div>}
+  </div>
+}

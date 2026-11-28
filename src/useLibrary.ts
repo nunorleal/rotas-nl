@@ -1,0 +1,173 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createClient } from '@supabase/supabase-js'
+import { defaultCategories, kinds, type Route } from './model.ts'
+import { type Change, type CloudRow, type State, entryKey, libraryFrom, readState, receiveCloud, saveChanges, updateState } from './storage.ts'
+
+const url = import.meta.env.VITE_SUPABASE_URL
+const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+export const cloud = url && key ? createClient(url, key) : null
+
+export function useLibrary(account?: string, authenticated = false) {
+  const scope = account ?? 'local'
+  const [state, setState] = useState<State>({})
+  const [status, setStatus] = useState('A carregar…')
+  const [ready, setReady] = useState(false)
+  const channel = useRef<BroadcastChannel | null>(null)
+  const running = useRef(false)
+  const repeat = useRef(false)
+  const mounted = useRef(false)
+  const update = useCallback(async (edit: (data: State) => void) => {
+    const next = await updateState(scope, edit)
+    if (mounted.current) setState(next)
+    channel.current?.postMessage('updated')
+  }, [scope])
+
+  const sync = useCallback(async () => {
+    const client = cloud
+    if (!client || !account || !authenticated || !navigator.onLine) return
+    if (running.current) { repeat.current = true; return }
+    running.current = true
+    const synchronize = async () => {
+      setStatus('A sincronizar…')
+      do {
+        repeat.current = false
+        const latest = await readState(scope)
+        for (const kind of kinds) {
+          for (const entry of Object.values(latest).filter(entry => entry.kind === kind && entry.mutation && !entry.conflict)) {
+            if (!mounted.current) return
+            const { data, error } = await client.rpc('apply_library_change', {
+              p_kind: entry.kind, p_id: entry.value.id, p_base: entry.revision,
+              p_mutation: entry.mutation, p_payload: entry.value, p_owner: account,
+            })
+            if (error || !data?.row) throw new Error('Falha de sincronização.')
+            await update(state => receiveCloud(state, entry.kind, data.row as CloudRow, entry.mutation, data.ok))
+          }
+        }
+        const remote: { kind: typeof kinds[number]; rows: CloudRow[] }[] = []
+        for (const kind of kinds) {
+          let cursor = ''
+          while (mounted.current) {
+            const query = client.from(kind).select('id,revision,mutation,payload').eq('user_id', account).order('id').limit(25)
+            const { data, error } = await (cursor ? query.gt('id', cursor) : query)
+            if (error) throw error
+            const rows = data as CloudRow[]
+            remote.push({ kind, rows })
+            if (rows.length < 25) break
+            cursor = rows.at(-1)!.id
+          }
+        }
+        if (!mounted.current) return
+        await update(state => {
+          for (const { kind, rows } of remote) for (const row of rows) receiveCloud(state, kind, row)
+        })
+      } while (repeat.current && mounted.current)
+      if (mounted.current) setStatus('Sincronizado')
+    }
+    try {
+      if (navigator.locks) {
+        await navigator.locks.request('rotas-nl-sync-' + scope, async () => {
+          if (mounted.current && navigator.onLine) await synchronize()
+        })
+      } else await synchronize()
+    } catch {
+      if (mounted.current) setStatus('Sincronização pendente')
+    } finally {
+      running.current = false
+    }
+  }, [account, authenticated, scope, update])
+
+  useEffect(() => {
+    mounted.current = true
+    const refresh = () => {
+      void readState(scope).then(value => {
+        if (mounted.current) { setState(value); setReady(true) }
+      }).catch(() => { if (mounted.current) setStatus('Armazenamento indisponível') })
+    }
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel.current = new BroadcastChannel('rotas-nl-' + scope)
+      channel.current.onmessage = refresh
+    }
+    refresh()
+    setStatus(account ? authenticated ? 'Sincronização pendente' : 'Sessão necessária para sincronizar' : 'Guardado neste dispositivo')
+    void sync()
+    const online = () => { void sync() }
+    const offline = () => setStatus('Offline · dados no dispositivo')
+    window.addEventListener('online', online)
+    window.addEventListener('offline', offline)
+    let subscription = account && authenticated && cloud ? cloud.channel('library-' + account) : null
+    if (subscription) {
+      for (const table of kinds) subscription = subscription.on('postgres_changes', {
+        event: '*', schema: 'public', table, filter: 'user_id=eq.' + account,
+      }, online)
+      subscription.subscribe(status => { if (status === 'SUBSCRIBED') online() })
+    }
+    const interval = account && authenticated ? window.setInterval(() => {
+      if (!document.hidden) online()
+    }, 45000) : undefined
+    window.addEventListener('focus', online)
+    if (!navigator.onLine) offline()
+    return () => {
+      mounted.current = false
+      if (subscription) void cloud?.removeChannel(subscription)
+      channel.current?.close()
+      channel.current = null
+      window.clearInterval(interval)
+      window.removeEventListener('online', online)
+      window.removeEventListener('offline', offline)
+      window.removeEventListener('focus', online)
+    }
+  }, [account, authenticated, scope, sync])
+
+  const save = async (...changes: Change[]) => {
+    await update(state => saveChanges(state, changes, !!account))
+    void sync()
+  }
+  const saveChecked = async (change: Change, expected?: string) => {
+    await update(state => {
+      const previous = state[entryKey(change.kind, change.value.id)]?.value ??
+        (change.kind === 'categories' ? defaultCategories.find(item => item.id === change.value.id) : undefined)
+      if (expected !== undefined && (previous?.updatedAt !== expected || previous?.deleted)) {
+        throw new Error('Este registo mudou enquanto estava aberto. Reabre-o para editar a versão atual.')
+      }
+      saveChanges(state, [change], !!account)
+    })
+    void sync()
+  }
+  const patchRoute = async (id: string, patch: Partial<Route>) => {
+    await update(state => {
+      const entry = state[entryKey('routes', id)]
+      if (!entry || entry.value.deleted) return
+      saveChanges(state, [{ kind: 'routes', value: { ...entry.value, ...patch } }], !!account)
+    })
+    void sync()
+  }
+  const resolve = async (kind: Change['kind'], id: string, keepLocal: boolean) => {
+    await update(state => {
+      const key = entryKey(kind, id)
+      const entry = state[key]
+      if (!entry?.conflict) return
+      const { revision, payload } = entry.conflict
+      state[key] = keepLocal
+        ? { ...entry, revision, mutation: crypto.randomUUID(), conflict: undefined }
+        : { kind, revision, value: payload }
+    })
+    void sync()
+  }
+  const importDevice = async () => {
+    const local = await readState('local')
+    let count = 0
+    await update(data => {
+      const changes = Object.values(local).filter(entry => !entry.value.deleted && !data[entryKey(entry.kind, entry.value.id)])
+      count = changes.length
+      saveChanges(data, changes, !!account)
+    })
+    void sync()
+    return count
+  }
+  return {
+    ready, library: libraryFrom(state), save, saveChecked, patchRoute,
+    touchRoute: (id: string) => patchRoute(id, { lastOpened: new Date().toISOString() }), resolve, sync, importDevice, status,
+    conflicts: Object.values(state).filter(entry => entry.conflict),
+    pending: Object.values(state).filter(entry => entry.mutation && !entry.conflict).length,
+  }
+}

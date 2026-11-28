@@ -1,0 +1,88 @@
+import { useMemo, useState } from 'react'
+import { CalendarDays, ChevronDown, ChevronUp, Clock3, GripVertical, Luggage, MapPin, Pencil, Plus, Route as RouteIcon, Trash2 } from 'lucide-react'
+import { MapPanel, mapColors } from './MapPanel.tsx'
+import { OpenGoogle, type RouteActions } from './Routes.tsx'
+import { duration, formatDate, km, sum, tripRoutes, type Route, type Trip } from './model.ts'
+import { Cover, Empty, PageTitle, StatusTag } from './ui.tsx'
+
+export function TripLibrary({ trips, routes, add, view }: { trips: Trip[]; routes: Route[]; add: () => void; view: (trip: Trip) => void }) {
+  const ordered = [...trips].sort((a, b) => (a.start || '9999').localeCompare(b.start || '9999') || a.name.localeCompare(b.name))
+  return <>
+    <PageTitle title="Viagens" detail="Organiza os teus trajetos por viagem, dia ou etapa."
+      actions={<button className="button primary" onClick={add}><Plus size={18} /> Nova viagem</button>} />
+    {ordered.length ? <div className="trip-grid">{ordered.map(trip => {
+      const legs = tripRoutes(routes, trip.id)
+      return <article className="trip-card panel" key={trip.id}>
+        <button className="cover-button" aria-label={`Ver ${trip.name}`} onClick={() => view(trip)}><Cover src={trip.cover} kind="trip" /></button>
+        <div className="trip-card-body">
+          <div className="section-line"><button className="text-button route-name" onClick={() => view(trip)}>{trip.name}</button><StatusTag status={trip.status} /></div>
+          {trip.destination && <p><MapPin size={15} />{trip.destination}</p>}
+          {(trip.start || trip.end) && <p><CalendarDays size={15} />{[trip.start, trip.end].filter(Boolean).map(formatDate).join(' – ')}</p>}
+          <p><RouteIcon size={15} />{legs.length} {legs.length === 1 ? 'trajeto' : 'trajetos'} · {km(sum(legs, 'distance'))}</p>
+        </div>
+      </article>
+    })}</div> : <div className="panel"><Empty icon={<Luggage size={24} />} title="Ainda não tens viagens"
+      text="Cria uma viagem e associa os trajetos que queres incluir." action="Nova viagem" onAction={add} /></div>}
+  </>
+}
+
+export function TripDetail({ trip, routes, actions, mapsEnabled, add, edit, remove, reorder }: {
+  trip: Trip; routes: Route[]; actions: RouteActions; mapsEnabled: boolean; add: () => void
+  edit: () => void; remove: () => void; reorder: (routes: Route[]) => void
+}) {
+  const legs = useMemo(() => tripRoutes(routes, trip.id), [routes, trip.id])
+  const [dragging, setDragging] = useState('')
+  const [dropAt, setDropAt] = useState('')
+  const [showMap, setShowMap] = useState(false)
+  const move = (from: number, to: number) => {
+    if (from < 0 || to < 0 || to >= legs.length || from === to) return
+    const ordered = [...legs]
+    const [route] = ordered.splice(from, 1)
+    ordered.splice(to, 0, route)
+    reorder(ordered)
+  }
+  const hasMapData = legs.some(leg => leg.tracks.length || [leg.origin, ...leg.waypoints, leg.destination].some(point => point.coords))
+  return <>
+    <PageTitle title={trip.name} detail={trip.destination} actions={<>
+      <button className="button secondary" onClick={edit}><Pencil size={17} /> Editar</button>
+      <button className="button secondary danger-text" onClick={remove}><Trash2 size={17} /> Eliminar</button>
+      <button className="button primary" onClick={add}><Plus size={18} /> Adicionar trajeto</button>
+    </>} />
+    <section className="panel details-panel">
+      {trip.cover && <div className="trip-detail-cover"><Cover src={trip.cover} kind="trip" /></div>}
+      <StatusTag status={trip.status} />
+      <div className="facts">
+        <div><CalendarDays size={17} /><span>Início</span><strong>{formatDate(trip.start)}</strong></div>
+        <div><CalendarDays size={17} /><span>Fim</span><strong>{formatDate(trip.end)}</strong></div>
+        <div><RouteIcon size={17} /><span>Distância total</span><strong>{km(sum(legs, 'distance'))}</strong></div>
+        <div><Clock3 size={17} /><span>Tempo total de viagem</span><strong>{duration(sum(legs, 'duration'))}</strong></div>
+        <div><Clock3 size={17} /><span>Tempo para paragens</span><strong>{duration(sum(legs, 'stops'))}</strong></div>
+      </div>
+      {trip.description && <section><h2>Descrição</h2><p>{trip.description}</p></section>}
+      {trip.notes && <section><h2>Notas gerais</h2><p>{trip.notes}</p></section>}
+    </section>
+    <section className="trip-stages">
+      <div className="section-line"><h2>Trajetos e etapas</h2>{hasMapData && <button className="button secondary" onClick={() => setShowMap(!showMap)}>
+        <MapPin size={17} />{showMap ? 'Ocultar mapa geral' : 'Ver mapa geral'}
+      </button>}</div>
+      {showMap && hasMapData && <MapPanel routes={legs} enabled={mapsEnabled} />}
+      {legs.length ? <ol className="panel stages-list">{legs.map((leg, index) => <li key={leg.id}
+        className={dropAt === leg.id && dragging !== leg.id ? 'drop-target' : ''}
+        onDragOver={event => { if (dragging) { event.preventDefault(); setDropAt(leg.id) } }}
+        onDrop={event => { event.preventDefault(); move(legs.findIndex(route => route.id === dragging), index); setDragging(''); setDropAt('') }}>
+        <div className="stage-handle" title="Arrastar para alterar a ordem" draggable={legs.length > 1} onDragStart={event => {
+          event.dataTransfer.setData('text/plain', leg.id); event.dataTransfer.effectAllowed = 'move'; setDragging(leg.id)
+        }} onDragEnd={() => { setDragging(''); setDropAt('') }}><GripVertical size={20} /></div>
+        <span className="stage-color" style={{ background: mapColors[index % mapColors.length] }} />
+        <div className="stage-main"><button className="text-button route-name" onClick={() => actions.view(leg)}>{leg.name}</button>
+          <p>{leg.stage || 'Sem dia ou etapa'} · {km(leg.distance)} · {duration(leg.duration)}</p></div>
+        <div className="stage-actions">
+          <button className="icon-button" type="button" aria-label={`Subir ${leg.name}`} disabled={index === 0} onClick={() => move(index, index - 1)}><ChevronUp size={17} /></button>
+          <button className="icon-button" type="button" aria-label={`Descer ${leg.name}`} disabled={index === legs.length - 1} onClick={() => move(index, index + 1)}><ChevronDown size={17} /></button>
+          <OpenGoogle route={leg} actions={actions} />
+        </div>
+      </li>)}</ol> : <div className="panel"><Empty title="Esta viagem ainda não tem trajetos"
+        text="Cria um trajeto aqui ou associa um que já tenhas na biblioteca." action="Adicionar trajeto" onAction={add} /></div>}
+    </section>
+  </>
+}

@@ -1,0 +1,211 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import type { Session } from '@supabase/supabase-js'
+import { Cloud, CloudOff, Download, FileDown, FileUp, KeyRound, Mail, Monitor, Moon, Pencil, Plus, RefreshCcw, Smartphone, Sun, Tags, Trash2 } from 'lucide-react'
+import { browserKey } from './google.ts'
+import type { Category, Settings } from './model.ts'
+import { cloud, useLibrary } from './useLibrary.ts'
+import { categoryGlyphs, Field, PageTitle } from './ui.tsx'
+
+type InstallPrompt = Event & {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
+}
+let installEvent: InstallPrompt | undefined
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault()
+  installEvent = event as InstallPrompt
+  window.dispatchEvent(new Event('rotas-install-ready'))
+})
+
+function SettingsSection({ title, icon, text, children }: { title: string; icon: ReactNode; text?: string; children: ReactNode }) {
+  return <section className="panel settings-section">
+    <header><span className="stat-icon tone-teal">{icon}</span><div><h2>{title}</h2>{text && <p>{text}</p>}</div></header>
+    {children}
+  </section>
+}
+export function SettingsPage({ settings, onSettings, session, library, categories, addCategory, editCategory, removeCategory,
+  exportBackup, restoreBackup, importFile, notify, cachedAccount, closeCachedLibrary }: {
+  settings: Settings; onSettings: (patch: Partial<Settings>) => void; session: Session | null
+  cachedAccount: boolean; closeCachedLibrary: () => void
+  library: ReturnType<typeof useLibrary>; categories: Category[]; addCategory: () => void
+  editCategory: (category: Category) => void; removeCategory: (category: Category) => void
+  exportBackup: () => void; restoreBackup: (file: File) => Promise<void>; importFile: (file: File) => Promise<void>
+  notify: (message: string, error?: boolean) => void
+}) {
+  const [email, setEmail] = useState('')
+  const [emailSentTo, setEmailSentTo] = useState('')
+  const [code, setCode] = useState('')
+  const [magicBusy, setMagicBusy] = useState(false)
+  const [install, setInstall] = useState(installEvent)
+  const [fileBusy, setFileBusy] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [integration, setIntegration] = useState('')
+  const [standalone, setStandalone] = useState(window.matchMedia('(display-mode: standalone)').matches ||
+    !!(navigator as Navigator & { standalone?: boolean }).standalone)
+  useEffect(() => {
+    const ready = () => setInstall(installEvent)
+    const installed = () => { installEvent = undefined; setInstall(undefined); setStandalone(true) }
+    window.addEventListener('rotas-install-ready', ready)
+    window.addEventListener('appinstalled', installed)
+    return () => {
+      window.removeEventListener('rotas-install-ready', ready)
+      window.removeEventListener('appinstalled', installed)
+    }
+  }, [])
+  async function login(event: FormEvent) {
+    event.preventDefault()
+    if (!cloud) return
+    setMagicBusy(true)
+    try {
+      const { error } = await cloud.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: location.origin + '/' } })
+      if (error) throw error
+      setEmailSentTo(email.trim())
+      notify('Abre o link de acesso ou usa o código do email, se disponível.')
+    } catch { notify('Não foi possível enviar o email de acesso. Tenta novamente.', true) }
+    finally { setMagicBusy(false) }
+  }
+  async function verifyCode(event: FormEvent) {
+    event.preventDefault()
+    if (!cloud || !emailSentTo) return
+    setMagicBusy(true)
+    try {
+      const { error } = await cloud.auth.verifyOtp({ email: emailSentTo, token: code.trim(), type: 'email' })
+      if (error) throw error
+    } catch { notify('O código é inválido ou expirou. Confirma o email ou pede um novo código.', true) }
+    finally { setMagicBusy(false) }
+  }
+  async function useFile(file: File | undefined, handler: (file: File) => Promise<void>) {
+    if (!file) return
+    setFileBusy(true)
+    try { await handler(file) }
+    catch (error) { notify(error instanceof Error ? error.message : 'Não foi possível abrir o ficheiro.', true) }
+    finally { setFileBusy(false) }
+  }
+  return <>
+    <PageTitle title="Definições" detail="Personaliza a aplicação e gere os teus dados." />
+    <div className="settings-grid">
+      <SettingsSection title="Aparência" icon={<Sun size={19} />} text="Escolhe o tema que preferes.">
+        <div className="appearance-choices">
+          {([
+            ['system', 'Automático', Monitor], ['light', 'Claro', Sun], ['dark', 'Escuro', Moon],
+          ] as const).map(([theme, label, Icon]) => <button type="button" className="button secondary" aria-pressed={settings.theme === theme}
+            key={theme} onClick={() => onSettings({ theme })}><Icon size={18} />{label}</button>)}
+        </div>
+      </SettingsSection>
+
+      <SettingsSection title="Conta e sincronização" icon={session ? <Cloud size={19} /> : <CloudOff size={19} />}
+        text={session ? session.user.email : cachedAccount ? 'A biblioteca da conta está guardada neste dispositivo. Inicia sessão para sincronizar.' :
+          cloud ? 'Inicia sessão para sincronizar os dados entre dispositivos.' : 'Estás a usar a biblioteca neste dispositivo.'}>
+        {session ? <>
+          <p className="notice" role="status">{library.status}{library.pending ? ` · ${library.pending} por enviar` : ''}</p>
+          <div className="actions">
+            <button className="button secondary" onClick={() => void library.sync()}><RefreshCcw size={17} /> Sincronizar</button>
+            <button className="button secondary" onClick={async () => {
+              if (!window.confirm('Juntar os dados guardados sem conta neste dispositivo?')) return
+              try {
+                const count = await library.importDevice()
+                notify(count ? `Registos adicionados à conta: ${count}.` : 'Não há novos dados locais para juntar.')
+              } catch { notify('Não foi possível juntar os dados deste dispositivo.', true) }
+            }}>Juntar dados locais</button>
+            <button className="button ghost" onClick={async () => {
+              const { error } = await cloud!.auth.signOut({ scope: 'local' })
+              if (error) notify('Não foi possível terminar a sessão.', true)
+            }}>Terminar sessão</button>
+          </div>
+          {!!library.conflicts.length && <div className="conflicts">
+            <h3>Alterações em conflito</h3>
+            <p>O mesmo registo foi alterado em dois dispositivos. Escolhe a versão a guardar.</p>
+            {library.conflicts.map(entry => <div key={entry.kind + entry.value.id} className="conflict">
+              <strong>{String(entry.value.name ?? 'Preferências')}</strong>
+              <p>Dispositivo · {entry.value.deleted ? 'Eliminação' : String(entry.value.name ?? 'Preferências')}<br />
+                Conta · {entry.conflict?.payload.deleted ? 'Eliminação' : String(entry.conflict?.payload.name ?? 'Preferências')}</p>
+              <div className="actions">
+                <button className="button secondary" onClick={() => void library.resolve(entry.kind, entry.value.id, true).catch(() => notify('Não foi possível resolver o conflito.', true))}>Manter deste dispositivo</button>
+                <button className="button secondary" onClick={() => void library.resolve(entry.kind, entry.value.id, false).catch(() => notify('Não foi possível resolver o conflito.', true))}>Usar versão da conta</button>
+              </div>
+            </div>)}
+          </div>}
+        </> : cloud ? <>
+          <form className="settings-login" onSubmit={login}>
+            <Field label="Email"><input type="email" name="email" autoComplete="email" value={email} required onChange={event => {
+              setEmail(event.target.value); setEmailSentTo(''); setCode('')
+            }} /></Field>
+            <button className="button secondary" disabled={magicBusy}><Mail size={17} />{magicBusy ? 'A processar…' : 'Enviar link de acesso'}</button>
+          </form>
+          {emailSentTo && <form className="settings-login" onSubmit={verifyCode}>
+            <Field label="Código do email"><input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}" value={code}
+              onChange={event => setCode(event.target.value)} required /></Field>
+            <button className="button secondary" disabled={magicBusy}>Confirmar código</button>
+          </form>}
+          {cachedAccount && <button className="button ghost" onClick={closeCachedLibrary}>Fechar a biblioteca da conta</button>}
+        </> : <p className="form-hint">A sincronização fica disponível quando a instalação estiver ligada a um projeto Supabase.</p>}
+      </SettingsSection>
+
+      <SettingsSection title="Categorias" icon={<Tags size={19} />} text="Organiza os percursos por tipo ou finalidade.">
+        <ul className="category-list">{categories.map(category => {
+          const Icon = categoryGlyphs[category.icon]
+          return <li key={category.id}>
+            <span className="category-dot" style={{ color: category.color }}><Icon size={18} /></span><strong>{category.name}</strong>
+            <button className="icon-button" aria-label={`Editar ${category.name}`} onClick={() => editCategory(category)}><Pencil size={16} /></button>
+            <button className="icon-button danger-text" aria-label={`Eliminar ${category.name}`} onClick={() => removeCategory(category)}><Trash2 size={16} /></button>
+          </li>
+        })}</ul>
+        <button className="button secondary" onClick={addCategory}><Plus size={17} /> Nova categoria</button>
+      </SettingsSection>
+
+      <SettingsSection title="Google Maps Platform" icon={<KeyRound size={19} />} text="Controla a visualização e os cálculos online.">
+        <label className="setting-check"><input type="checkbox" checked={settings.mapsEnabled} onChange={event => onSettings({ mapsEnabled: event.target.checked })} /> Ativar integração Google</label>
+        <p className="form-hint">Chave do mapa · {browserKey ? 'configurada nesta instalação' : 'por configurar'}.</p>
+        <p className="form-hint">O cálculo e a localização de endereços usam funções de servidor. Os pedidos são iniciados por ti.</p>
+        <button className="button secondary" disabled={checking} onClick={async () => {
+          setIntegration(''); setChecking(true)
+          try {
+            const response = await fetch('/api/status', { cache: 'no-store', signal: AbortSignal.timeout(7000) })
+            if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error()
+            const data = await response.json()
+            setIntegration(`Cálculo · ${data.routes ? 'configurado' : 'por configurar'}. Geocodificação · ${data.geocoding ? 'configurada' : 'por configurar'}.`)
+          } catch { setIntegration('As funções de servidor estão indisponíveis nesta ligação.') }
+          finally { setChecking(false) }
+        }}><RefreshCcw size={17} />{checking ? 'A verificar…' : 'Verificar integração'}</button>
+        {integration && <p role="status" className="notice">{integration}</p>}
+      </SettingsSection>
+
+      <SettingsSection title="Importação e cópias de segurança" icon={<Download size={19} />} text="Importa ficheiros de navegação ou guarda uma cópia da biblioteca.">
+        <div className="actions">
+          <label className="button secondary upload"><FileUp size={17} />{fileBusy ? 'A ler ficheiro…' : 'Importar GPX, KML ou KMZ'}
+            <input type="file" accept=".gpx,.kml,.kmz" disabled={fileBusy} onChange={event => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              void useFile(file, importFile)
+            }} />
+          </label>
+          <button className="button secondary" onClick={exportBackup}><FileDown size={17} /> Exportar JSON</button>
+          <label className="button secondary upload"><FileUp size={17} /> Restaurar JSON
+            <input type="file" accept=".json,application/json" disabled={fileBusy} onChange={event => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ''
+              void useFile(file, restoreBackup)
+            }} />
+          </label>
+        </div>
+        <p className="form-hint">Para o Google My Maps, importa o KML ou KMZ exportado a partir do teu mapa.</p>
+      </SettingsSection>
+
+      <SettingsSection title="Instalar Rotas NL" icon={<Smartphone size={19} />} text="Abre a biblioteca a partir do ecrã principal.">
+        {standalone ? <p className="notice">A aplicação está em modo independente.</p> : install ? <button className="button primary"
+          onClick={async () => {
+            try {
+              await install.prompt()
+              const answer = await install.userChoice
+              if (answer.outcome === 'accepted') setStandalone(true)
+            } catch { notify('Usa a opção de instalação no menu do navegador.', true) }
+            finally { installEvent = undefined; setInstall(undefined) }
+          }}><Download size={17} /> Instalar aplicação</button> : <ul className="install-help">
+          <li><strong>iPhone ou iPad</strong> · No Safari, partilha a página e escolhe «Adicionar ao ecrã principal».</li>
+          <li><strong>Mac</strong> · No Safari, usa «Adicionar à Dock» no menu Ficheiro.</li>
+          <li><strong>Android</strong> · No Chrome, usa «Instalar aplicação» no menu.</li>
+        </ul>}
+      </SettingsSection>
+    </div>
+  </>
+}

@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { directionsUrl, googleLink, parseDirections } from '../src/links.ts'
+import { createEntity, duplicateRoute, km, newRoute, normalize, openUrl, totals, tripRoutes } from '../src/model.ts'
+import { resolveLink } from '../server/resolve.ts'
+import { entryKey, receiveCloud, saveChanges, type State, type RecordValue } from '../src/storage.ts'
+import { csvCell, exportRoute, readBackup } from '../src/transfer.ts'
+
+test('preserva exatamente o URL original, incluindo as passagens', () => {
+  const url = 'https://www.google.com/maps/dir/?api=1&origin=Porto&destination=Faro&waypoints=Viseu%7CBeja&travelmode=driving'
+  const route = { ...newRoute(), originalUrl: url }
+  assert.equal(openUrl(route), url)
+  assert.deepEqual(parseDirections(googleLink(url)!), { origin: 'Porto', destination: 'Faro', waypoints: ['Viseu', 'Beja'] })
+})
+test('interpreta o caminho e preserva a ordem, sem extrair dados opacos', () => {
+  const url = googleLink('https://www.google.pt/maps/dir/Vila+Real/R%C3%A9gua/Lamego/@41.1,-7.8,9z/data=!4m2')!
+  assert.deepEqual(parseDirections(url), { origin: 'Vila Real', destination: 'Lamego', waypoints: ['Régua'] })
+  const unknown = googleLink('https://www.google.com/maps/place/Portugal/@38,-9,5z')!
+  assert.deepEqual(parseDirections(unknown), { origin: '', destination: '', waypoints: [] })
+})
+test('constrói links universais dentro dos limites sem omitir pontos', () => {
+  const link = directionsUrl('Lisboa', 'Braga', ['Santarém', 'Viseu', 'Porto'], 'driving', ['tolls'])
+  assert.equal(new URL(link).searchParams.get('waypoints'), 'Santarém|Viseu|Porto')
+  assert.equal(new URL(link).searchParams.get('avoid'), 'tolls')
+  assert.equal(directionsUrl('A', 'B', ['C', 'D', 'E', 'F'], 'driving', []), '')
+  assert.equal(directionsUrl('Á'.repeat(1000), 'B', [], 'driving', []), '')
+})
+test('restringe a validação aos domínios e caminhos esperados', () => {
+  const invalid = [
+    'javascript:alert(1)', 'http://maps.app.goo.gl/abc',
+    'https://maps.app.goo.gl.example.com/abc', 'https://maps.app.goo.gl@127.0.0.1/abc',
+    'https://a:password@maps.app.goo.gl/abc', 'https://maps.app.goo.gl:4000/abc',
+    'https://www.google.com/url?target=https://example.com', 'https://goo.gl/abc', 'https://maps.app.goo.gl/abc/def',
+  ]
+  for (const input of invalid) assert.equal(googleLink(input), null, input)
+  assert.ok(googleLink('https://goo.gl/maps/abc'))
+  assert.ok(googleLink('https://maps.google.com/?saddr=A&daddr=B'))
+})
+test('segue redirecionamentos permitidos e termina antes de pedir páginas de conteúdo', async () => {
+  const initial = 'https://maps.app.goo.gl/Ab1'
+  const terminal = 'https://www.google.com/maps/dir/A/B/C/'
+  const requests: string[] = []
+  const request = (async (url: URL, options: RequestInit) => {
+    requests.push(url.href)
+    assert.equal(options.redirect, 'manual')
+    return new Response(null, { status: 302, headers: { location: requests.length === 1 ? '/Ab2' : terminal } })
+  }) as typeof fetch
+  assert.equal(await resolveLink(initial, request), terminal)
+  assert.deepEqual(requests, [initial, 'https://maps.app.goo.gl/Ab2'])
+  const response = (async () => new Response(null, { status: 302, headers: { location: 'https://example.invalid/maps' } })) as typeof fetch
+  await assert.rejects(resolveLink(initial, response), /não pertence/)
+})
+test('os totais, a ordenação de etapas e a duplicação conservam a informação própria', () => {
+  const tripId = createEntity().id
+  const a = { ...newRoute(), name: 'Régua', position: 2, tripId, status: 'Planeado' as const, distance: 185, duration: 125 }
+  const b = { ...newRoute(), position: 1, tripId, status: 'Realizado' as const, distance: 120, duration: 60 }
+  const c = { ...newRoute(), status: 'Por planear' as const, distance: 25 }
+  assert.deepEqual(totals([a, b, c]), { planned: 305, completed: 120, time: 185 })
+  assert.deepEqual(tripRoutes([a, b, c], tripId).map(route => route.id), [b.id, a.id])
+  assert.equal(normalize(a.name), 'regua')
+  assert.equal(km(undefined), '—')
+  const duplicate = duplicateRoute(a)
+  assert.notEqual(duplicate.id, a.id)
+  assert.notEqual(duplicate.origin.id, a.origin.id)
+  assert.equal(duplicate.distance, a.distance)
+})
+test('alterações recebidas e conflitos mantêm edições pendentes', () => {
+  const state: State = {}
+  const route = { ...newRoute(), name: 'Trajeto do teste' }
+  const key = entryKey('routes', route.id)
+  saveChanges(state, [{ kind: 'routes', value: route }], true)
+  const mutation = state[key].mutation!
+  const favorite = { ...route, favorite: true }
+  saveChanges(state, [{ kind: 'routes', value: favorite }], true)
+  receiveCloud(state, 'routes', { id: route.id, mutation, revision: 1, payload: route }, mutation, true)
+  assert.equal(state[key].revision, 1)
+  assert.equal(state[key].value.favorite, true)
+  assert.equal(state[key].conflict, undefined)
+  const remote = { id: route.id, mutation: crypto.randomUUID(), revision: 2, payload: { ...route, name: 'Versão de outro dispositivo' } }
+  receiveCloud(state, 'routes', remote)
+  assert.deepEqual(state[key].conflict, remote)
+  receiveCloud(state, 'routes', { ...remote, revision: 3, mutation: state[key].mutation!, payload: state[key].value as RecordValue })
+  assert.equal(state[key].revision, 3)
+  assert.equal(state[key].mutation, undefined)
+})
+test('valida e restaura cópias e bloqueia entradas ambíguas no CSV', async () => {
+  const route = { ...newRoute(), name: 'Rota', cover: '', km: 25 }
+  const data = { app: 'Rotas NL', version: 1, library: { routes: [route], trips: [], categories: [], user_settings: [] } }
+  const file = (value: unknown) => new File([JSON.stringify(value)], 'rotas.json')
+  assert.equal((await readBackup(file(data))).routes[0].id, route.id)
+  data.library.routes.push(route)
+  await assert.rejects(readBackup(file(data)), /repetidos/)
+  assert.equal(csvCell('=1+1'), '"\'=1+1"')
+  assert.equal(csvCell('A; "B"'), '"A; ""B"""')
+})
+test('exporta nomes escapados e coordenadas próprias em GPX e KML', () => {
+  const route = { ...newRoute(), name: 'A & B', tracks: [[{ lat: 40, lng: -8 }, { lat: 39, lng: -9 }]] }
+  assert.match(exportRoute(route, 'gpx'), /<name>A &amp; B<\/name>/)
+  assert.match(exportRoute(route, 'gpx'), /lat="40" lon="-8"/)
+  assert.match(exportRoute(route, 'kml'), /-8,40 -9,39/)
+})
