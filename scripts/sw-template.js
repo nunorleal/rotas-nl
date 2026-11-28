@@ -18,8 +18,12 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || url.origin !== self.location.origin ||
       !url.pathname.startsWith(scope.pathname) || url.pathname.startsWith(apiPath)) return
   if (event.request.mode === 'navigate') {
-    event.respondWith(caches.open(cacheName).then(async cache =>
-      await cache.match(shell) ?? fetch(event.request)))
+    event.respondWith(fetch(event.request, { cache: 'no-cache' }).catch(async error => {
+      const cache = await caches.open(cacheName)
+      const offline = await cache.match(shell)
+      if (offline) return offline
+      throw error
+    }))
   } else if (assets.includes(url.pathname)) {
     event.respondWith(caches.open(cacheName).then(async cache =>
       await cache.match(url.pathname) ?? fetch(event.request)))
