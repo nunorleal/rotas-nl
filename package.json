@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/sw.mjs",
+    "build:pages": "tsc --noEmit && vite build --mode pages --base=/rotas-nl/ --outDir dist-pages && node scripts/sw.mjs dist-pages",
     "preview": "vite preview",
     "test": "node --experimental-strip-types --test tests/*.test.ts"
   },

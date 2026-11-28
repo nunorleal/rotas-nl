@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
+import { join, relative, sep } from 'node:path'
 
-const files = (await readdir('dist', { recursive: true, withFileTypes: true }))
+const directory = process.argv[2] ?? 'dist'
+const files = (await readdir(directory, { recursive: true, withFileTypes: true }))
   .filter(entry => entry.isFile() && entry.name !== 'sw.js')
-  .map(entry => `${entry.parentPath}/${entry.name}`.slice(4)).sort()
+  .map(entry => relative(directory, join(entry.parentPath, entry.name)).split(sep).join('/')).sort()
 const hash = createHash('sha256')
-for (const file of files) hash.update(await readFile(`dist${file}`))
 const template = await readFile('scripts/sw-template.js', 'utf8')
-await writeFile('dist/sw.js', template
+hash.update(template)
+for (const file of files) hash.update(await readFile(join(directory, file)))
+await writeFile(join(directory, 'sw.js'), template
   .replace('__VERSION__', hash.digest('hex').slice(0, 16))
   .replace('__FILES__', JSON.stringify(files)))

@@ -46,6 +46,12 @@ Links completos com pontos explícitos e links encurtados são interpretados sem
 
 Cálculos, geocodificação e geometria obtidos através das APIs são apresentados temporariamente. Os totais guardados, as estatísticas, as exportações e o funcionamento offline usam dados próprios introduzidos ou importados pelo utilizador. Consulta os termos aplicáveis ao teu país de faturação. [Políticas de dados e atribuição da Routes API](https://developers.google.com/maps/documentation/routes/policies)
 
+## Publicar no GitHub Pages
+
+Em **Settings → Pages → Source**, seleciona **GitHub Actions**. O fluxo de publicação compila a aplicação e publica apenas `dist-pages/` a cada atualização de `main`, em [nunorleal.github.io/rotas-nl](https://nunorleal.github.io/rotas-nl/). O site tem um endereço público.
+
+A instalação do Pages guarda os trajetos no navegador e permite abrir links encurtados guardados diretamente no Google Maps. Para a resolução automática desses links, o cálculo de percursos e a geocodificação, usa a publicação com servidor descrita abaixo. Para levar trajetos da versão local para o site, usa a exportação e o restauro de JSON em **Definições**.
+
 ## Publicar no Vercel
 
 1. Publica o repositório no GitHub e importa-o no Vercel, com a raiz deste projeto e a predefinição **Vite**.

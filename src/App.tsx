@@ -27,6 +27,7 @@ type Page = typeof navigation[number]['key']
 type Editor = { kind: 'route'; value: Route; editing: boolean } | { kind: 'trip'; value: Trip; editing: boolean } |
   { kind: 'category'; value: Category; editing: boolean }
 const cachedAccountKey = 'rotas-nl-active-account'
+const appIcon = import.meta.env.BASE_URL + 'icon-192.png'
 
 function readCachedAccount() {
   try { return cloud ? localStorage.getItem(cachedAccountKey) ?? undefined : undefined }
@@ -62,7 +63,7 @@ export function App() {
     window.addEventListener('online', reconnect)
     return () => { alive = false; data.subscription.unsubscribe(); window.removeEventListener('online', reconnect) }
   }, [])
-  if (checking) return <div className="initial-load"><img src="/icon-192.png" alt="" /><p role="status">A abrir Rotas NL…</p></div>
+  if (checking) return <div className="initial-load"><img src={appIcon} alt="" /><p role="status">A abrir Rotas NL…</p></div>
   const libraryAccount = session?.user.id ?? account
   const closeCachedLibrary = () => {
     setAccount(undefined)
@@ -238,7 +239,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   return <div className="app-shell">
     <a href="#main" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus() }}>Saltar para o conteúdo</a>
     <aside className="sidebar">
-      <a href="#inicio" className="brand" aria-label="Rotas NL, Início"><img src="/icon-192.png" alt="" /><span><strong>Rotas NL</strong><small>Biblioteca de viagens</small></span></a>
+      <a href="#inicio" className="brand" aria-label="Rotas NL, Início"><img src={appIcon} alt="" /><span><strong>Rotas NL</strong><small>Biblioteca de viagens</small></span></a>
       <nav aria-label="Menu principal" className="side-nav">
         <p className="nav-label">A TUA BIBLIOTECA</p>
         {navigation.slice(0, -1).map(item => <a key={item.key} href={'#' + item.key} aria-current={page === item.key ? 'page' : undefined}>
@@ -255,7 +256,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       </div>
     </aside>
     <header className="topbar">
-      <a className="mobile-brand" href="#inicio"><img src="/icon-192.png" alt="" /><strong>Rotas NL</strong></a>
+      <a className="mobile-brand" href="#inicio"><img src={appIcon} alt="" /><strong>Rotas NL</strong></a>
       <div className="breadcrumb"><span>Biblioteca</span><ChevronRight size={15} /><strong>{nav.label}</strong></div>
       <div className="actions">
         <a href="#definicoes" className="icon-button desktop-quick" aria-label="Definições e ajuda" title="Definições e ajuda"><CircleHelp size={19} /></a>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ChevronDown, ChevronUp, Link2, Plus, Sparkles, Trash2 } from 'lucide-react'
-import { interpretLink, compute, routeKey, type Computed } from './google.ts'
+import { interpretLink, compute, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { googleLink } from './links.ts'
 import { categoryIcons, coordinates, duration, km, modes, newPoint, pointValue, statuses, today, type Category, type CategoryIcon, type Mode, type Point, type Route, type Status, type Trip } from './model.ts'
 import { MapPanel } from './MapPanel.tsx'
@@ -170,7 +170,7 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
           </div>
           <div className="actions">
             <button type="button" className="button secondary" onClick={() => setShowPreview(value => !value)}>{showPreview ? 'Ocultar pré-visualização' : 'Pré-visualizar'}</button>
-            {mapsEnabled && <button type="button" className="button secondary" disabled={!pointValue(route.origin) || !pointValue(route.destination) || !!result}
+            {mapsEnabled && hasServerFunctions && <button type="button" className="button secondary" disabled={!pointValue(route.origin) || !pointValue(route.destination) || !!result}
               onClick={recalculate}><Sparkles size={16} />{busy === 'google' ? 'A calcular…' : 'Calcular com a Google'}</button>}
           </div>
           {result && <p className="notice" role="status">Estimativa recalculada pela Google · {km(result.km)} · {duration(result.min)}. Disponível nesta sessão.</p>}

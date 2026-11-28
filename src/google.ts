@@ -3,7 +3,13 @@ import { pointValue } from './model.ts'
 import { googleLink, isShortLink, parseDirections } from './links.ts'
 
 export const browserKey = import.meta.env.VITE_GOOGLE_MAPS_BROWSER_KEY as string | undefined
+export const hasServerFunctions = import.meta.env.MODE !== 'pages'
 async function post<T>(endpoint: string, data: unknown, token?: string): Promise<T> {
+  if (!hasServerFunctions) {
+    throw new Error(endpoint === 'resolve-link'
+      ? 'Nesta versão, guarda o link encurtado como está ou cola o endereço completo do Google Maps para interpretar os pontos.'
+      : 'Esta versão da aplicação não inclui os serviços Google do servidor.')
+  }
   try {
     const response = await fetch('/api/' + endpoint, {
       method: 'POST', signal: AbortSignal.timeout(26000),

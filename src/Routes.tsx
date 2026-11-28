@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { CalendarDays, CheckCheck, Clock3, Copy, Ellipsis, ExternalLink, FileDown, Heart, LayoutGrid, List, LocateFixed, MapPin, MapPinned, Pencil, Plus, Route as RouteIcon, Search, Share2, Sparkles, Trash2 } from 'lucide-react'
-import { browserKey, compute, geocodeAddress, routeKey, type Computed } from './google.ts'
+import { browserKey, compute, geocodeAddress, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { pointUrl } from './links.ts'
 import { duration, formatDate, km, modes, normalize, openUrl, pointValue, statuses, type Category, type Coords, type Route, type Settings, type Trip } from './model.ts'
@@ -182,7 +182,7 @@ export function RouteDetail({ route, category, trip, actions, token, mapsEnabled
     <div className="detail-layout">
       <section className="detail-map">
         <MapPanel routes={routes} calculated={result} located={activeLocation} enabled={mapsEnabled} />
-        {mapsEnabled && <div className="map-calculate">
+        {mapsEnabled && hasServerFunctions && <div className="map-calculate">
           <button className="button secondary" disabled={pending || !pointValue(route.origin) || !pointValue(route.destination)}
             onClick={async () => {
               if (computed?.key === routeKey(route)) { setShowComputed(!showComputed); return }
@@ -207,7 +207,7 @@ export function RouteDetail({ route, category, trip, actions, token, mapsEnabled
             <div><span>{first ? 'Partida' : last ? 'Destino' : `Ponto ${index}`}</span>
               {pointQuery ? <a href={pointUrl(pointQuery)} rel="noopener noreferrer" target="_blank">{point.label || pointQuery} <ExternalLink size={13} /></a> : <strong>Por indicar</strong>}
               {!last && (leg || point.km !== undefined || point.min !== undefined) && <small>{km(leg?.km ?? point.km)} · {duration(leg?.min ?? point.min)} até ao próximo</small>}
-              {mapsEnabled && browserKey && point.label && !point.coords && !result && <button className="text-button locate-point"
+              {mapsEnabled && browserKey && hasServerFunctions && point.label && !point.coords && !result && <button className="text-button locate-point"
                 disabled={!!locating} onClick={async () => {
                   if (located?.id === point.id && located.label === point.label) { setLocated(undefined); return }
                   if (!token) { setLocationError('Inicia sessão nas Definições para localizar endereços.'); return }

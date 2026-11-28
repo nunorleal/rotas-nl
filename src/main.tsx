@@ -5,6 +5,7 @@ import './styles.css'
 createRoot(document.getElementById('root')!).render(<App />)
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js').catch(error => console.error('Falha ao ativar o acesso offline.', error))
+    void navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js')
+      .catch(error => console.error('Falha ao ativar o acesso offline.', error))
   })
 }

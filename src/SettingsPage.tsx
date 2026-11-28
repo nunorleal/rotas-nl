@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { Cloud, CloudOff, Download, FileDown, FileUp, KeyRound, Mail, Monitor, Moon, Pencil, Plus, RefreshCcw, Smartphone, Sun, Tags, Trash2 } from 'lucide-react'
-import { browserKey } from './google.ts'
+import { browserKey, hasServerFunctions } from './google.ts'
 import type { Category, Settings } from './model.ts'
 import { cloud, useLibrary } from './useLibrary.ts'
 import { categoryGlyphs, Field, PageTitle } from './ui.tsx'
@@ -57,7 +57,8 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
     if (!cloud) return
     setMagicBusy(true)
     try {
-      const { error } = await cloud.auth.signInWithOtp({ email: email.trim(), options: { emailRedirectTo: location.origin + '/' } })
+      const { error } = await cloud.auth.signInWithOtp({ email: email.trim(),
+        options: { emailRedirectTo: new URL(import.meta.env.BASE_URL, location.origin).href } })
       if (error) throw error
       setEmailSentTo(email.trim())
       notify('Abre o link de acesso ou usa o código do email, se disponível.')
@@ -156,8 +157,10 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
       <SettingsSection title="Google Maps Platform" icon={<KeyRound size={19} />} text="Controla a visualização e os cálculos online.">
         <label className="setting-check"><input type="checkbox" checked={settings.mapsEnabled} onChange={event => onSettings({ mapsEnabled: event.target.checked })} /> Ativar integração Google</label>
         <p className="form-hint">Chave do mapa · {browserKey ? 'configurada nesta instalação' : 'por configurar'}.</p>
-        <p className="form-hint">O cálculo e a localização de endereços usam funções de servidor. Os pedidos são iniciados por ti.</p>
-        <button className="button secondary" disabled={checking} onClick={async () => {
+        <p className="form-hint">{hasServerFunctions
+          ? 'O cálculo e a localização de endereços usam funções de servidor. Os pedidos são iniciados por ti.'
+          : 'O cálculo, a geocodificação e a interpretação de links encurtados requerem a versão com servidor.'}</p>
+        {hasServerFunctions && <button className="button secondary" disabled={checking} onClick={async () => {
           setIntegration(''); setChecking(true)
           try {
             const response = await fetch('/api/status', { cache: 'no-store', signal: AbortSignal.timeout(7000) })
@@ -166,7 +169,7 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
             setIntegration(`Cálculo · ${data.routes ? 'configurado' : 'por configurar'}. Geocodificação · ${data.geocoding ? 'configurada' : 'por configurar'}.`)
           } catch { setIntegration('As funções de servidor estão indisponíveis nesta ligação.') }
           finally { setChecking(false) }
-        }}><RefreshCcw size={17} />{checking ? 'A verificar…' : 'Verificar integração'}</button>
+        }}><RefreshCcw size={17} />{checking ? 'A verificar…' : 'Verificar integração'}</button>}
         {integration && <p role="status" className="notice">{integration}</p>}
       </SettingsSection>
 
