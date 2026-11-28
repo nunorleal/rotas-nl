@@ -5,7 +5,7 @@ const assets = __FILES__.map(file => new URL(file, scope).pathname)
 const shell = new URL('index.html', scope).pathname
 const apiPath = new URL('api/', scope).pathname
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets)))
+  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets)).then(() => self.skipWaiting()))
 })
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys
