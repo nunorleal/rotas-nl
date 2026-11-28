@@ -1,3 +1,5 @@
+import type { Coords } from './model.ts'
+
 const shortHosts = new Set(['maps.app.goo.gl', 'goo.gl'])
 const googleHosts = new Set([
   'google.com', 'www.google.com', 'maps.google.com',
@@ -28,7 +30,29 @@ export function isShortLink(url: URL) {
   return shortHosts.has(url.hostname)
 }
 
-export function parseDirections(url: URL) {
+type Directions = { origin: string; destination: string; waypoints: string[]; coordinates?: (Coords | undefined)[] }
+
+function embeddedCoordinates(data: string, pointCount: number) {
+  const tokens = data.split('!').slice(1)
+  if (!/^4m\d+$/.test(tokens[0]) || !/^4m\d+$/.test(tokens[1])) return
+  const routeEnd = 2 + Number(tokens[1].slice(2))
+  if (routeEnd > tokens.length || routeEnd > 1 + Number(tokens[0].slice(2))) return
+  const points: (Coords | undefined)[] = []
+  // Each leading 1m group describes one stop. Only use a complete, ordered set of groups.
+  for (let index = 2; index < routeEnd && /^1m\d+$/.test(tokens[index]);) {
+    const length = Number(tokens[index].slice(2))
+    const next = index + length + 1
+    if (next > routeEnd) return
+    const entry = tokens.slice(index + 1, next).join('!')
+    const match = /^1m1!1s[^!]+!2m2!1d(-?\d+(?:\.\d+)?)!2d(-?\d+(?:\.\d+)?)$/.exec(entry)
+    const lat = Number(match?.[2]), lng = Number(match?.[1])
+    points.push(Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : undefined)
+    index = next
+  }
+  if (points.length === pointCount && points.some(Boolean)) return points
+}
+
+export function parseDirections(url: URL): Directions {
   const params = url.searchParams
   const decode = (part: string) => {
     try { return decodeURIComponent(part.replaceAll('+', ' ')).trim() }
@@ -36,11 +60,17 @@ export function parseDirections(url: URL) {
   }
   const path = url.pathname.split('/')
   if (path[1] === 'maps' && path[2] === 'dir' && path.length > 4) {
-    const points = path.slice(3).filter((_, index, parts) =>
-      !parts.slice(0, index + 1).some(part => part.startsWith('@') || part.startsWith('data='))).map(decode)
+    const segments = path.slice(3)
+    const boundary = segments.findIndex(part => part.startsWith('@') || /^data(?:=|%3d)/i.test(part))
+    const points = (boundary === -1 ? segments : segments.slice(0, boundary)).map(decode)
     if (!points.at(-1)) points.pop()
     if (points.length >= 2) {
-      return { origin: points[0], destination: points.at(-1) ?? '', waypoints: points.slice(1, -1).filter(Boolean) }
+      const data = params.get('data') ?? decode(segments.find(part => /^data(?:=|%3d)/i.test(part)) ?? '').slice(5)
+      const coordinates = points.every(Boolean) ? embeddedCoordinates(data, points.length) : undefined
+      return {
+        origin: points[0], destination: points.at(-1) ?? '', waypoints: points.slice(1, -1).filter(Boolean),
+        ...(coordinates && { coordinates }),
+      }
     }
   }
   return {

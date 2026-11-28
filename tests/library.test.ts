@@ -18,6 +18,14 @@ test('interpreta o caminho e preserva a ordem, sem extrair dados opacos', () => 
   const unknown = googleLink('https://www.google.com/maps/place/Portugal/@38,-9,5z')!
   assert.deepEqual(parseDirections(unknown), { origin: '', destination: '', waypoints: [] })
 })
+test('associa coordenadas explícitas aos pontos, sem usar o centro do mapa', () => {
+  const a = '!1m5!1m1!1splaceA!2m2!1d-8.25!2d40.25'
+  const b = '!1m5!1m1!1splaceB!2m2!1d-9.25!2d41.25'
+  const url = (path: string) => new URL('https://www.google.com/maps/dir/' + path + '/@39,-9,8z/data%3D!4m14!4m13' + a + b + '!3e0')
+  assert.deepEqual(parseDirections(url('A/B')).coordinates, [{ lat: 40.25, lng: -8.25 }, { lat: 41.25, lng: -9.25 }])
+  assert.equal(parseDirections(url('A/C/B')).coordinates, undefined)
+  assert.equal(parseDirections(url('A//B')).coordinates, undefined)
+})
 test('constrói links universais dentro dos limites sem omitir pontos', () => {
   const link = directionsUrl('Lisboa', 'Braga', ['Santarém', 'Viseu', 'Porto'], 'driving', ['tolls'])
   assert.equal(new URL(link).searchParams.get('waypoints'), 'Santarém|Viseu|Porto')

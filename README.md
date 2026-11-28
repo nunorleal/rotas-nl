@@ -50,7 +50,7 @@ Cálculos, geocodificação e geometria obtidos através das APIs são apresenta
 
 Em **Settings → Pages → Source**, seleciona **GitHub Actions**. O fluxo de publicação compila a aplicação e publica apenas `dist-pages/` a cada atualização de `main`, em [nunorleal.github.io/rotas-nl](https://nunorleal.github.io/rotas-nl/). O site tem um endereço público.
 
-A instalação do Pages guarda os trajetos no navegador e permite abrir links encurtados guardados diretamente no Google Maps. Para a resolução automática desses links, o cálculo de percursos e a geocodificação, usa a publicação com servidor descrita abaixo. Para levar trajetos da versão local para o site, usa a exportação e o restauro de JSON em **Definições**.
+A instalação do Pages guarda os trajetos no navegador. Para interpretar um link encurtado, usa **Abrir link curto** e cola o endereço da barra do navegador no campo **Endereço completo do Google Maps**. O Rotas NL mantém o link original e aproveita os pontos e coordenadas explícitas para mostrar um traçado esquemático. Para resolução automática, cálculo de percursos e geocodificação, usa a publicação com servidor descrita abaixo. Para levar trajetos da versão local para o site, usa a exportação e o restauro de JSON em **Definições**.
 
 ## Publicar no Vercel
 
