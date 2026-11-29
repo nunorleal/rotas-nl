@@ -1,5 +1,17 @@
 import type { Coords } from './model.ts'
 
+export function emailAccessCredentials(input: string, projectUrl: string) {
+  try {
+    const endpoint = new URL(projectUrl.replace(/\/+$/, '') + '/auth/v1/verify')
+    const link = new URL(input.trim())
+    if (link.origin !== endpoint.origin || link.pathname !== endpoint.pathname || link.username || link.password) return
+    const type = link.searchParams.get('type')
+    if (type !== 'magiclink' && type !== 'signup' && type !== 'email') return
+    const token = link.searchParams.get('token') ?? link.searchParams.get('token_hash')
+    if (token && /^[A-Za-z0-9_-]{20,256}$/.test(token)) return { token_hash: token, type }
+  } catch { return }
+}
+
 const shortHosts = new Set(['maps.app.goo.gl', 'goo.gl'])
 const googleHosts = new Set([
   'google.com', 'www.google.com', 'maps.google.com',

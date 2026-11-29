@@ -299,6 +299,9 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .settings-section > button { justify-self: start; }
 .appearance-choices, .settings-login { display: flex; align-items: end; gap: 7px; flex-wrap: wrap; }
 .settings-login .field { flex: 1 1 140px; }
+.settings-access-link > summary { cursor: pointer; font-weight: 600; }
+.settings-access-link[open] > summary { margin-bottom: 8px; }
+.settings-access-link > .settings-login { margin-top: 8px; }
 .setting-check { display: flex; align-items: center; gap: 7px; color: var(--ink); font-weight: 600; font-size: .91rem; }
 .category-list { padding: 0; margin: 0; list-style: none; }
 .category-list li { display: flex; align-items: center; gap: 5px; min-height: 42px; border-bottom: 1px solid var(--border); padding: 3px 0; font-size: .9rem; }

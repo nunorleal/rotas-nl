@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { isAuthApiError, type Session } from '@supabase/supabase-js'
 import { Cloud, CloudOff, Download, FileDown, FileUp, KeyRound, Mail, Monitor, Moon, Pencil, Plus, RefreshCcw, Smartphone, Sun, Tags, Trash2 } from 'lucide-react'
 import { browserKey, canResolveShortLinks, hasServerFunctions } from './google.ts'
+import { emailAccessCredentials } from './links.ts'
 import type { Category, Settings } from './model.ts'
 import { heiGitAccount, openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
 import { cloud, useLibrary } from './useLibrary.ts'
@@ -38,6 +39,7 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
   const [code, setCode] = useState('')
   const [magicBusy, setMagicBusy] = useState(false)
   const [accessError, setAccessError] = useState('')
+  const [pasteError, setPasteError] = useState('')
   const [install, setInstall] = useState(installEvent)
   const [fileBusy, setFileBusy] = useState(false)
   const [checking, setChecking] = useState(false)
@@ -59,7 +61,7 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
   }, [])
   async function login(event: FormEvent) {
     event.preventDefault()
-    if (!cloud) return
+    if (!cloud || magicBusy) return
     setAccessError('')
     setMagicBusy(true)
     try {
@@ -67,7 +69,8 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
         options: { emailRedirectTo: new URL(import.meta.env.BASE_URL, location.origin).href } })
       if (error) throw error
       setEmailSentTo(email.trim())
-      notify('Abre o link de acesso ou usa o código do email, se disponível.')
+      notify(standalone ? 'Copia o link do email e cola-o aqui para entrar na app.' :
+        'Abre o link de acesso ou cola-o aqui para entrar.')
     } catch (error) {
       if (isAuthApiError(error) && error.code === 'email_address_not_authorized') {
         setAccessError('O serviço de email do Supabase aceita endereços da equipa do projeto. Confirma o email que usaste no computador.')
@@ -83,13 +86,41 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
   }
   async function verifyCode(event: FormEvent) {
     event.preventDefault()
-    if (!cloud || !emailSentTo) return
+    if (!cloud || !emailSentTo || magicBusy) return
     setMagicBusy(true)
     try {
       const { error } = await cloud.auth.verifyOtp({ email: emailSentTo, token: code.trim(), type: 'email' })
       if (error) throw error
     } catch { notify('O código é inválido ou expirou. Confirma o email ou pede um novo código.', true) }
     finally { setMagicBusy(false) }
+  }
+  async function verifyLink(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!cloud || magicBusy) return
+    const form = event.currentTarget
+    const input = String(new FormData(form).get('accessLink') ?? '')
+    const credentials = emailAccessCredentials(input, import.meta.env.VITE_SUPABASE_URL)
+    if (!credentials) {
+      setPasteError('Copia a ligação original do botão no email de acesso e cola-a aqui.')
+      return
+    }
+    setPasteError('')
+    setAccessError('')
+    setMagicBusy(true)
+    try {
+      const { data, error } = await cloud.auth.verifyOtp(credentials)
+      if (error) throw error
+      if (!data.session) throw new Error('Missing session')
+    } catch (error) {
+      if (isAuthApiError(error) && error.status === 429) {
+        setPasteError('Foram feitas demasiadas tentativas. Aguarda um pouco antes de voltar a confirmar o link.')
+      } else if (isAuthApiError(error) && (error.code === 'otp_expired' || error.status === 403)) {
+        form.reset()
+        setPasteError('O link expirou ou já foi usado. Pede um novo e copia-o antes de abrir.')
+      } else {
+        setPasteError('Não foi possível iniciar sessão. Verifica a ligação à Internet e tenta novamente.')
+      }
+    } finally { setMagicBusy(false) }
   }
   async function useFile(file: File | undefined, handler: (file: File) => Promise<void>) {
     if (!file) return
@@ -151,6 +182,16 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
           </form>
           {(accessError || (!emailSentTo && accessLinkError)) &&
             <p className="error" role="alert">{accessError || accessLinkError}</p>}
+          <details className="settings-access-link" open={standalone}>
+            <summary>Colar link de acesso</summary>
+            <p className="form-hint">No email, mantém o dedo sobre o link e escolhe «Copiar ligação». Cola-o aqui antes de o abrir.</p>
+            <form className="settings-login" onSubmit={verifyLink}>
+              <Field label="Link do email"><input type="password" name="accessLink" autoComplete="off" maxLength={4096}
+                required onChange={() => setPasteError('')} /></Field>
+              <button className="button secondary" disabled={magicBusy}>Entrar com o link</button>
+            </form>
+            {pasteError && <p className="error" role="alert">{pasteError}</p>}
+          </details>
           {emailSentTo && <form className="settings-login" onSubmit={verifyCode}>
             <Field label="Código do email"><input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}" value={code}
               onChange={event => setCode(event.target.value)} required /></Field>

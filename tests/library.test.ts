@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { directionsUrl, googleLink, parseDirections } from '../src/links.ts'
+import { directionsUrl, emailAccessCredentials, googleLink, parseDirections } from '../src/links.ts'
 import { clearStaleOpenRoute, createEntity, duplicateRoute, km, newPoint, newRoute, normalize, openUrl, recoverLinkCoordinates, totals, travelSummary, tripRoutes } from '../src/model.ts'
 import { calculateOpenRoute } from '../src/openrouteservice.ts'
 import { resolveLink } from '../server/resolve.ts'
 import { entryKey, receiveCloud, saveChanges, type State, type RecordValue } from '../src/storage.ts'
 import { csvCell, exportRoute, readBackup } from '../src/transfer.ts'
+
+test('aceita apenas links de acesso do projeto Supabase configurado', () => {
+  const project = 'https://project.supabase.co'
+  const hash = 'pkce_' + 'a'.repeat(64)
+  const link = project + '/auth/v1/verify?type=magiclink&token=' + hash
+  assert.deepEqual(emailAccessCredentials(' ' + link + '&redirect_to=https://example.com ', project + '/'),
+    { token_hash: hash, type: 'magiclink' })
+  assert.deepEqual(emailAccessCredentials(link.replace('magiclink&token=', 'signup&token_hash='), project),
+    { token_hash: hash, type: 'signup' })
+  assert.equal(emailAccessCredentials(link.replace(project, project + '.example.com'), project), undefined)
+  assert.equal(emailAccessCredentials(link.replace('magiclink', 'email_change'), project), undefined)
+  assert.equal(emailAccessCredentials(link.replace(hash, '123456'), project), undefined)
+  assert.equal(emailAccessCredentials('https://example.com/#access_token=' + hash, project), undefined)
+})
 
 test('preserva exatamente o URL original, incluindo as passagens', () => {
   const url = 'https://www.google.com/maps/dir/?api=1&origin=Porto&destination=Faro&waypoints=Viseu%7CBeja&travelmode=driving'
