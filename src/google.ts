@@ -4,15 +4,19 @@ import { googleLink, isShortLink, parseDirections } from './links.ts'
 
 export const browserKey = import.meta.env.VITE_GOOGLE_MAPS_BROWSER_KEY as string | undefined
 export const hasServerFunctions = import.meta.env.MODE !== 'pages'
+const resolverUrl = import.meta.env.VITE_MAPS_RESOLVER_URL as string | undefined
+export const canResolveShortLinks = !!resolverUrl || hasServerFunctions
 async function post<T>(endpoint: string, data: unknown, token?: string): Promise<T> {
-  if (!hasServerFunctions) {
+  const url = endpoint === 'resolve-link' && resolverUrl ? resolverUrl : hasServerFunctions ? '/api/' + endpoint : ''
+  if (!url) {
     throw new Error(endpoint === 'resolve-link'
       ? 'Nesta versão, guarda o link encurtado como está ou cola o endereço completo do Google Maps para interpretar os pontos.'
       : 'Esta versão da aplicação não inclui os serviços Google do servidor.')
   }
   try {
-    const response = await fetch('/api/' + endpoint, {
+    const response = await fetch(url, {
       method: 'POST', signal: AbortSignal.timeout(26000),
+      credentials: 'omit', referrerPolicy: 'no-referrer',
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
       body: JSON.stringify(data),
     })
@@ -32,7 +36,7 @@ export async function interpretLink(input: string) {
   if (isShortLink(url)) {
     const result = await post<{ url: string }>('resolve-link', { url: input })
     url = googleLink(result.url)
-    if (!url) throw new Error('Não foi possível interpretar o link.')
+    if (!url || isShortLink(url)) throw new Error('Não foi possível interpretar o link.')
   }
   return parseDirections(url)
 }

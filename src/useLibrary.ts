@@ -141,6 +141,22 @@ export function useLibrary(account?: string, authenticated = false) {
     })
     void sync()
   }
+  const removeGroup = async (kind: 'trips' | 'categories', id: string) => {
+    await update(state => {
+      const group = state[entryKey(kind, id)]?.value ??
+        (kind === 'categories' ? defaultCategories.find(category => category.id === id) : undefined)
+      if (!group || group.deleted) return
+      const changes: Change[] = [{ kind, value: { ...group, deleted: true } }]
+      const association = kind === 'trips' ? 'tripId' : 'categoryId'
+      for (const entry of Object.values(state)) {
+        if (entry.kind !== 'routes' || entry.value.deleted || entry.value[association] !== id) continue
+        const patch = kind === 'trips' ? { tripId: '', stage: '' } : { categoryId: '' }
+        changes.push({ kind: 'routes', value: { ...entry.value, ...patch } })
+      }
+      saveChanges(state, changes, !!account)
+    })
+    void sync()
+  }
   const resolve = async (kind: Change['kind'], id: string, keepLocal: boolean) => {
     await update(state => {
       const key = entryKey(kind, id)
@@ -165,7 +181,7 @@ export function useLibrary(account?: string, authenticated = false) {
     return count
   }
   return {
-    ready, library: libraryFrom(state), save, saveChecked, patchRoute,
+    ready, library: libraryFrom(state), save, saveChecked, patchRoute, removeGroup,
     touchRoute: (id: string) => patchRoute(id, { lastOpened: new Date().toISOString() }), resolve, sync, importDevice, status,
     conflicts: Object.values(state).filter(entry => entry.conflict),
     pending: Object.values(state).filter(entry => entry.mutation && !entry.conflict).length,

@@ -2,6 +2,7 @@ import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, ty
 import { Bike, CarFront, Compass, BriefcaseBusiness, Footprints, MapPin, Flag, Palmtree, X, ImagePlus, Plus, MapPinned, Mountain } from 'lucide-react'
 import type { Category, CategoryIcon, Status } from './model.ts'
 import { readPhoto } from './transfer.ts'
+import { version } from '../package.json'
 
 export const categoryGlyphs = {
   bike: Bike, car: CarFront, palm: Palmtree, compass: Compass, briefcase: BriefcaseBusiness,
@@ -30,6 +31,31 @@ export function Modal({ title, subtitle, children, close, wide = false }: {
     </div>
     {children}
   </dialog>
+}
+
+export function ConfirmDeletion({ title, description, onConfirm, close }: {
+  title: string; description: string; onConfirm: () => Promise<void>; close: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const cancel = () => { if (!busy) close() }
+  return <Modal title={title} subtitle={description} close={cancel}>
+    <div className="modal-foot">
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="button secondary" autoFocus type="button" onClick={cancel} disabled={busy}>Cancelar</button>
+      <button className="button destructive" type="button" disabled={busy} onClick={async () => {
+        setBusy(true)
+        setError('')
+        try { await onConfirm(); close() }
+        catch { setError('Não foi possível eliminar. Tenta novamente.'); setBusy(false) }
+      }}>{busy ? 'A eliminar…' : 'Eliminar'}</button>
+    </div>
+  </Modal>
+}
+
+export function AppVersion() {
+  const [major, release] = version.split('.')
+  return <small className="app-version">Versão {major}.{release.padStart(2, '0')}</small>
 }
 
 export function Field({ label, children, wide = false, hint }: {

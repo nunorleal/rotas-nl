@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { Cloud, CloudOff, Download, FileDown, FileUp, KeyRound, Mail, Monitor, Moon, Pencil, Plus, RefreshCcw, Smartphone, Sun, Tags, Trash2 } from 'lucide-react'
-import { browserKey, hasServerFunctions } from './google.ts'
+import { browserKey, canResolveShortLinks, hasServerFunctions } from './google.ts'
 import type { Category, Settings } from './model.ts'
 import { cloud, useLibrary } from './useLibrary.ts'
 import { categoryGlyphs, Field, PageTitle } from './ui.tsx'
@@ -159,7 +159,9 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
         <p className="form-hint">Chave do mapa · {browserKey ? 'configurada nesta instalação' : 'por configurar'}.</p>
         <p className="form-hint">{hasServerFunctions
           ? 'O cálculo e a localização de endereços usam funções de servidor. Os pedidos são iniciados por ti.'
-          : 'O cálculo, a geocodificação e a interpretação de links encurtados requerem a versão com servidor.'}</p>
+          : canResolveShortLinks
+            ? 'A interpretação automática de links encurtados está ativa. O cálculo e a geocodificação requerem a integração Google.'
+            : 'O cálculo, a geocodificação e a interpretação automática de links encurtados requerem uma função de servidor.'}</p>
         {hasServerFunctions && <button className="button secondary" disabled={checking} onClick={async () => {
           setIntegration(''); setChecking(true)
           try {

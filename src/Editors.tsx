@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ChevronDown, ChevronUp, ExternalLink, Link2, Plus, Sparkles, Trash2 } from 'lucide-react'
-import { interpretLink, compute, hasServerFunctions, routeKey, type Computed } from './google.ts'
+import { interpretLink, canResolveShortLinks, compute, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { googleLink, isShortLink } from './links.ts'
 import { categoryIcons, coordinates, duration, km, modes, newPoint, openUrl, pointValue, statuses, today, travelSummary, type Category, type CategoryIcon, type Mode, type Point, type Route, type Status, type Trip } from './model.ts'
 import { MapPanel } from './MapPanel.tsx'
@@ -48,6 +48,7 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
 }) {
   const [route, setRoute] = useState(initial)
   const [expandedLink, setExpandedLink] = useState('')
+  const [useManualLink, setUseManualLink] = useState(false)
   const [summary, setSummary] = useState('')
   const [summaryFeedback, setSummaryFeedback] = useState('')
   const [feedback, setFeedback] = useState('')
@@ -56,7 +57,7 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
   const { busy, error, run } = useForm()
   const result = computed?.key === routeKey(route) ? computed.value : undefined
   const original = googleLink(route.originalUrl.trim())
-  const manualExpansion = !hasServerFunctions && original && isShortLink(original)
+  const manualExpansion = (!canResolveShortLinks || useManualLink) && original && isShortLink(original)
   const set = <K extends keyof Route,>(key: K, value: Route[K]) => setRoute(current => ({ ...current, [key]: value }))
   const close = () => {
     if (!busy && (route === initial || window.confirm('Descartar as alterações deste trajeto?'))) onClose()
@@ -80,14 +81,17 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
       })
     })
   }
-  const fromLink = () => void run('link', async () => {
+  const fromLink = (input: string, expanded: boolean) => void run('link', async () => {
     setFeedback('')
-    const link = manualExpansion ? expandedLink.trim() : route.originalUrl.trim()
-    if (manualExpansion) {
-      const full = googleLink(link)
+    const link = input.trim()
+    const full = googleLink(link)
+    if (expanded) {
       if (!full || isShortLink(full)) throw new Error('Cola o endereço completo da barra do navegador depois de abrir o link curto.')
     }
-    const points = await interpretLink(link)
+    const points = await interpretLink(link).catch(error => {
+      if (full && isShortLink(full)) setUseManualLink(true)
+      throw error
+    })
     if (!points.origin && !points.destination && !points.waypoints.length) {
       setFeedback('Este link não indica os pontos num formato legível. Podes preenchê-los abaixo.')
       return
@@ -101,8 +105,10 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
       waypoints: points.waypoints.map((point, index) =>
         importPoint(point, points.coordinates?.[index + 1], current.waypoints[index])),
     }))
-    const plotted = points.coordinates?.filter(Boolean).length
-    setFeedback(plotted ? `${plotted} pontos com coordenadas. Confirma os pontos antes de guardar.`
+    const labels = [points.origin, ...points.waypoints, points.destination]
+    const plotted = labels.filter((label, index) => points.coordinates?.[index] || coordinates(label)).length
+    const pointCount = labels.length
+    setFeedback(plotted ? `${plotted === pointCount ? plotted : `${plotted} de ${pointCount}`} pontos com coordenadas. Confirma os pontos antes de guardar.`
       : 'Confirma os pontos identificados antes de guardar. O traçado precisa de coordenadas.')
     setShowPreview(true)
   })
@@ -134,7 +140,16 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
         <div className="link-box full">
           <Field label="Link original do Google Maps" wide>
             <input inputMode="url" value={route.originalUrl} maxLength={16000} placeholder="https://maps.app.goo.gl/…"
-              onChange={event => { set('originalUrl', event.target.value); setExpandedLink(''); setFeedback('') }} />
+              onChange={event => { set('originalUrl', event.target.value); setExpandedLink(''); setUseManualLink(false); setFeedback('') }}
+              onPaste={event => {
+                const link = event.clipboardData.getData('text').trim()
+                if (!canResolveShortLinks || !googleLink(link)) return
+                event.preventDefault()
+                set('originalUrl', link)
+                setExpandedLink('')
+                setUseManualLink(false)
+                fromLink(link, false)
+              }} />
           </Field>
           {manualExpansion && <div className="link-expansion">
             <a className="button secondary" href={original.href} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /> Abrir link curto</a>
@@ -143,7 +158,8 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
                 onChange={event => { setExpandedLink(event.target.value); setFeedback('') }} />
             </Field>
           </div>}
-          <button type="button" className="button secondary" disabled={!(manualExpansion ? expandedLink : route.originalUrl).trim()} onClick={fromLink}>
+          <button type="button" className="button secondary" disabled={!(manualExpansion ? expandedLink : route.originalUrl).trim()}
+            onClick={() => fromLink(manualExpansion ? expandedLink : route.originalUrl, !!manualExpansion)}>
             <Link2 size={17} />{busy === 'link' ? 'A interpretar…' : 'Interpretar link'}
           </button>
           {feedback && <p className="form-hint" role="status">{feedback}</p>}

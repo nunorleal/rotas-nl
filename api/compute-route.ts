@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { input, json, authorizeRoutes } from '../server/http.ts'
+import { input, json } from '../server/http.ts'
+import { authorizeRoutes } from '../server/google-auth.ts'
 import { coordinates } from '../src/model.ts'
 
 const modes = new Map([

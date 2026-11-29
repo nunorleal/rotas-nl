@@ -8,7 +8,7 @@ import { OpenGoogle, RouteDetail, RouteLibrary, type RouteActions } from './Rout
 import { SettingsPage } from './SettingsPage.tsx'
 import { Statistics } from './Statistics.tsx'
 import { TripDetail, TripLibrary } from './Trips.tsx'
-import { Empty, PageTitle } from './ui.tsx'
+import { AppVersion, ConfirmDeletion, Empty, PageTitle } from './ui.tsx'
 import { cloud, useLibrary } from './useLibrary.ts'
 import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today,
   type Category, type Route, type Settings, type Trip } from './model.ts'
@@ -76,6 +76,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   const storage = useLibrary(account, !!session)
   const [location, setLocation] = useState(readPage)
   const [editor, setEditor] = useState<Editor>()
+  const [deletion, setDeletion] = useState<{ title: string; description: string; confirm: () => Promise<void> }>()
   const [toast, setToast] = useState<{ message: string; error: boolean }>()
   const [mapSelected, setMapSelected] = useState('')
   const { page, id } = location
@@ -134,10 +135,14 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     complete: route => void persist('Trajeto marcado como realizado.',
       storage.patchRoute(route.id, { status: 'Realizado', completed: route.completed || today() })),
     remove: route => {
-      if (!window.confirm(`Eliminar «${route.name}»?`)) return
-      void persist('Trajeto eliminado.', storage.patchRoute(route.id, { deleted: true }).then(() => {
-        if (id === route.id) go('trajetos')
-      }))
+      setDeletion({
+        title: 'Eliminar trajeto', description: `Queres eliminar «${route.name}» da biblioteca?`,
+        confirm: async () => {
+          await storage.patchRoute(route.id, { deleted: true })
+          if (id === route.id) go('trajetos')
+          notify('Trajeto eliminado.')
+        },
+      })
     },
     share: route => {
       const url = openUrl(route)
@@ -157,18 +162,23 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   }
   const onCsv = (selected: Route[]) => download('rotas-nl.csv', exportCsv(selected, { ...library, categories }), 'text/csv;charset=utf-8')
   const removeTrip = (trip: Trip) => {
-    if (!window.confirm(`Eliminar «${trip.name}»? Os trajetos ficam na tua biblioteca.`)) return
-    void persist('Viagem eliminada.', storage.save(
-      { kind: 'trips', value: { ...trip, deleted: true } },
-      ...routes.filter(route => route.tripId === trip.id).map(route => ({ kind: 'routes' as const, value: { ...route, tripId: '', stage: '' } })),
-    ).then(() => go('viagens')))
+    setDeletion({
+      title: 'Eliminar viagem', description: `Queres eliminar «${trip.name}»? Os trajetos ficam na tua biblioteca.`,
+      confirm: async () => {
+        await storage.removeGroup('trips', trip.id)
+        if (id === trip.id) go('viagens')
+        notify('Viagem eliminada.')
+      },
+    })
   }
   const removeCategory = (category: Category) => {
-    if (!window.confirm(`Eliminar a categoria «${category.name}»?`)) return
-    void persist('Categoria eliminada.', storage.save(
-      { kind: 'categories', value: { ...category, deleted: true } },
-      ...routes.filter(route => route.categoryId === category.id).map(route => ({ kind: 'routes' as const, value: { ...route, categoryId: '' } })),
-    ))
+    setDeletion({
+      title: 'Eliminar categoria', description: `Queres eliminar «${category.name}»? Os trajetos ficam na tua biblioteca.`,
+      confirm: async () => {
+        await storage.removeGroup('categories', category.id)
+        notify('Categoria eliminada.')
+      },
+    })
   }
   const restoreBackup = async (file: File) => {
     const source = await readBackup(file)
@@ -213,7 +223,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       }))))
     }} />
   else if (page === 'viagens') content = <TripLibrary trips={trips} routes={routes} add={addTrip} view={trip => go('viagens', trip.id)}
-    edit={trip => setEditor({ kind: 'trip', value: trip, editing: true })} />
+    edit={trip => setEditor({ kind: 'trip', value: trip, editing: true })} remove={removeTrip} />
   else if (page === 'estatisticas') content = <Statistics routes={routes} categories={categories} trips={trips} />
   else if (page === 'mapa') {
     const selected = routes.find(route => route.id === mapSelected)
@@ -240,7 +250,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   return <div className="app-shell">
     <a href="#main" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus() }}>Saltar para o conteúdo</a>
     <aside className="sidebar">
-      <a href="#inicio" className="brand" aria-label="Rotas NL, Início"><img src={appIcon} alt="" /><span><strong>Rotas NL</strong><small>Biblioteca de viagens</small></span></a>
+      <a href="#inicio" className="brand" aria-label="Rotas NL, Início"><img src={appIcon} alt="" /><span><strong>Rotas NL</strong><AppVersion /></span></a>
       <nav aria-label="Menu principal" className="side-nav">
         <p className="nav-label">A TUA BIBLIOTECA</p>
         {navigation.slice(0, -1).map(item => <a key={item.key} href={'#' + item.key} aria-current={page === item.key ? 'page' : undefined}>
@@ -257,7 +267,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       </div>
     </aside>
     <header className="topbar">
-      <a className="mobile-brand" href="#inicio"><img src={appIcon} alt="" /><strong>Rotas NL</strong></a>
+      <a className="mobile-brand" href="#inicio"><img src={appIcon} alt="" /><span><strong>Rotas NL</strong><AppVersion /></span></a>
       <div className="breadcrumb"><span>Biblioteca</span><ChevronRight size={15} /><strong>{nav.label}</strong></div>
       <div className="actions">
         <a href="#definicoes" className="icon-button desktop-quick" aria-label="Definições e ajuda" title="Definições e ajuda"><CircleHelp size={19} /></a>
@@ -267,6 +277,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     <main className="main" id="main" tabIndex={-1}>
       {detailed && <button className="text-button back" onClick={() => go(page)}><ArrowLeft size={17} /> Voltar a {nav.label.toLowerCase()}</button>}
       {content}
+      {page === 'definicoes' && <div className="settings-version"><AppVersion /></div>}
     </main>
     <nav className="bottom-nav" aria-label="Menu principal">
       {navigation.map(item => <a key={item.key} href={'#' + item.key} aria-current={page === item.key ? 'page' : undefined}>
@@ -287,6 +298,8 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       await storage.saveChecked({ kind: 'categories', value }, editor.editing ? editor.value.updatedAt : undefined)
       close(); notify('Categoria guardada.')
     }} />}
+    {deletion && <ConfirmDeletion title={deletion.title} description={deletion.description}
+      onConfirm={deletion.confirm} close={() => setDeletion(undefined)} />}
     {toast && <div className={`toast ${toast.error ? 'toast-error' : ''}`} role={toast.error ? 'alert' : 'status'}>
       {toast.error ? <CircleHelp size={19} /> : <MapPinned size={19} />}<span>{toast.message}</span>
       <button className="icon-button" aria-label="Fechar mensagem" onClick={() => setToast(undefined)}><X size={16} /></button>

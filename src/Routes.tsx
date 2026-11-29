@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CalendarDays, CheckCheck, Clock3, Copy, Ellipsis, ExternalLink, FileDown, Heart, LayoutGrid, List, LocateFixed, MapPin, MapPinned, Pencil, Plus, Route as RouteIcon, Search, Share2, Sparkles, Trash2 } from 'lucide-react'
 import { browserKey, compute, geocodeAddress, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { MapPanel } from './MapPanel.tsx'
@@ -26,6 +26,17 @@ export function OpenGoogle({ route, actions, prominent = false }: { route: Route
       <ExternalLink size={16} />Abrir no Google Maps</button>
 }
 export function RouteMenu({ route, actions }: { route: Route; actions: RouteActions }) {
+  const menuRef = useRef<HTMLDetailsElement>(null)
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    const closeOutside = (event: PointerEvent) => {
+      const menu = menuRef.current
+      if (menu && !event.composedPath().includes(menu)) menu.open = false
+    }
+    document.addEventListener('pointerdown', closeOutside, true)
+    return () => document.removeEventListener('pointerdown', closeOutside, true)
+  }, [open])
   const options: { label: string; icon: ReactNode; act: () => void; disabled?: boolean; danger?: boolean }[] = [
     { label: 'Consultar detalhes', icon: <MapPinned size={16} />, act: () => actions.view(route) },
     { label: 'Editar', icon: <Pencil size={16} />, act: () => actions.edit(route) },
@@ -37,8 +48,8 @@ export function RouteMenu({ route, actions }: { route: Route; actions: RouteActi
     { label: 'Exportar KML', icon: <FileDown size={16} />, act: () => actions.export(route, 'kml') },
     { label: 'Eliminar', icon: <Trash2 size={16} />, act: () => actions.remove(route), danger: true },
   ]
-  return <details className="route-menu" onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+  return <details ref={menuRef} className="route-menu" onToggle={event => setOpen(event.currentTarget.open)} onBlur={event => {
+    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
   }} onKeyDown={event => {
     if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() }
   }}>

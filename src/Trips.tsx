@@ -5,8 +5,8 @@ import { OpenGoogle, type RouteActions } from './Routes.tsx'
 import { duration, formatDate, km, sum, tripRoutes, type Route, type Trip } from './model.ts'
 import { Cover, Empty, PageTitle, StatusTag } from './ui.tsx'
 
-export function TripLibrary({ trips, routes, add, view, edit }: {
-  trips: Trip[]; routes: Route[]; add: () => void; view: (trip: Trip) => void; edit: (trip: Trip) => void
+export function TripLibrary({ trips, routes, add, view, edit, remove }: {
+  trips: Trip[]; routes: Route[]; add: () => void; view: (trip: Trip) => void; edit: (trip: Trip) => void; remove: (trip: Trip) => void
 }) {
   const ordered = [...trips].sort((a, b) => (a.start || '9999').localeCompare(b.start || '9999') || a.name.localeCompare(b.name))
   return <>
@@ -21,9 +21,14 @@ export function TripLibrary({ trips, routes, add, view, edit }: {
           {trip.destination && <p><MapPin size={15} />{trip.destination}</p>}
           {(trip.start || trip.end) && <p><CalendarDays size={15} />{[trip.start, trip.end].filter(Boolean).map(formatDate).join(' – ')}</p>}
           <p><RouteIcon size={15} />{legs.length} {legs.length === 1 ? 'trajeto' : 'trajetos'} · {km(legs.some(leg => leg.distance !== undefined) ? sum(legs, 'distance') : undefined)}</p>
-          <button className="button secondary small trip-edit" onClick={() => edit(trip)} aria-label={`Editar viagem ${trip.name}`}>
-            <Pencil size={15} /> Editar viagem
-          </button>
+          <div className="actions trip-edit">
+            <button className="button secondary small" onClick={() => edit(trip)} aria-label={`Editar viagem ${trip.name}`}>
+              <Pencil size={15} /> Editar viagem
+            </button>
+            <button className="button secondary small danger-text" onClick={() => remove(trip)} aria-label={`Eliminar viagem ${trip.name}`}>
+              <Trash2 size={15} /> Eliminar
+            </button>
+          </div>
         </div>
       </article>
     })}</div> : <div className="panel"><Empty icon={<Luggage size={24} />} title="Ainda não tens viagens"
