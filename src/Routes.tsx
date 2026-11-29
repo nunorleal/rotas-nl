@@ -3,7 +3,7 @@ import { CalendarDays, CheckCheck, Clock3, Copy, Ellipsis, ExternalLink, FileDow
 import { browserKey, compute, geocodeAddress, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { pointUrl } from './links.ts'
-import { duration, formatDate, km, modes, normalize, openUrl, pointValue, statuses, type Category, type Coords, type Route, type Settings, type Trip } from './model.ts'
+import { currentOpenRoute, duration, formatDate, km, modes, normalize, openUrl, pointValue, statuses, type Category, type Coords, type Route, type Settings, type Trip } from './model.ts'
 import { CategoryTag, Cover, Empty, PageTitle, StatusTag } from './ui.tsx'
 
 export type RouteActions = {
@@ -207,6 +207,7 @@ export function RouteDetail({ route, category, trip, actions, token, mapsEnabled
   const activeLocation = mapsEnabled && !result && located && points.some(point => point.id === located.id && point.label === located.label) ?
     { ...located.coords, label: located.label } : undefined
   const source = result ? 'Percurso recalculado pela Google · apenas nesta sessão' :
+    currentOpenRoute(route) ? 'Traçado calculado pelo openrouteservice' :
     route.tracks.length ? 'Traçado original do ficheiro importado' : route.originalUrl ? 'Link original do Google Maps · pré-visualização dos pontos guardados' : 'Pontos introduzidos manualmente'
   return <>
     <PageTitle title={route.name} detail={source} actions={<>

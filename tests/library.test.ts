@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { directionsUrl, googleLink, parseDirections } from '../src/links.ts'
-import { createEntity, duplicateRoute, km, newPoint, newRoute, normalize, openUrl, recoverLinkCoordinates, totals, travelSummary, tripRoutes } from '../src/model.ts'
+import { clearStaleOpenRoute, createEntity, duplicateRoute, km, newPoint, newRoute, normalize, openUrl, recoverLinkCoordinates, totals, travelSummary, tripRoutes } from '../src/model.ts'
+import { calculateOpenRoute } from '../src/openrouteservice.ts'
 import { resolveLink } from '../server/resolve.ts'
 import { entryKey, receiveCloud, saveChanges, type State, type RecordValue } from '../src/storage.ts'
 import { csvCell, exportRoute, readBackup } from '../src/transfer.ts'
@@ -44,6 +45,44 @@ test('interpreta apenas um resumo com quilómetros e duração', () => {
   assert.deepEqual(travelSummary('4h 22m · 1 215 km'), { distance: 1215, duration: 262 })
   assert.equal(travelSummary('4 h (215 km) ou 5 h (240 km)'), undefined)
   assert.equal(travelSummary('215 km'), undefined)
+})
+test('calcula distância, duração e traçado por estrada e invalida a estimativa após alterar o percurso', async t => {
+  const route = {
+    ...newRoute(), mode: 'driving' as const, tolls: true,
+    origin: { ...newPoint('A', { lat: 40, lng: -8 }), km: 17, min: 20 },
+    waypoints: [newPoint('B', { lat: 40.5, lng: -8 })],
+    destination: newPoint('C', { lat: 41, lng: -9 }),
+  }
+  const request = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, 'https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson')
+    assert.equal(new Headers(init.headers).get('Authorization'), 'teste')
+    assert.deepEqual(JSON.parse(String(init.body)), {
+      coordinates: [[-8, 40], [-8, 40.5], [-9, 41]], units: 'm',
+      options: { avoid_features: ['tollways'] },
+    })
+    return Response.json({ features: [{
+      geometry: { type: 'LineString', coordinates: [[-8, 40], [-8.3, 40.4], [-9, 41]] },
+      properties: {
+        summary: { distance: 40000, duration: 3600 },
+        segments: [{ distance: 15000, duration: 1200 }, { distance: 25000, duration: 2400 }],
+      },
+    }] })
+  })
+  const estimate = await calculateOpenRoute(route, 'teste')
+  assert.equal(estimate.distance, 40)
+  assert.equal(estimate.duration, 60)
+  assert.deepEqual(estimate.legs, [{ distance: 15, duration: 20 }, { distance: 25, duration: 40 }])
+  assert.deepEqual(estimate.path[1], { lng: -8.3, lat: 40.4 })
+  const saved = { ...route, openRoute: estimate, distance: 42, duration: 60 }
+  assert.equal(clearStaleOpenRoute(saved), saved)
+  const changed = clearStaleOpenRoute({ ...saved, tolls: false })
+  assert.equal(changed.openRoute, undefined)
+  assert.equal(changed.distance, 42)
+  assert.equal(changed.duration, undefined)
+  assert.equal(changed.origin.km, 17)
+  assert.equal(changed.origin.min, undefined)
+  await assert.rejects(calculateOpenRoute({ ...route, destination: newPoint('C') }, 'teste'), /coordenadas/)
+  assert.equal(request.mock.callCount(), 1)
 })
 test('constrói links universais dentro dos limites sem omitir pontos', () => {
   const link = directionsUrl('Lisboa', 'Braga', ['Santarém', 'Viseu', 'Porto'], 'driving', ['tolls'])

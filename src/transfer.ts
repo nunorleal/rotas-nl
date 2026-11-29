@@ -1,5 +1,5 @@
 import { strFromU8, unzipSync } from 'fflate'
-import { createEntity, newPoint, newRoute, statuses, modes, categoryIcons, type Coords, type Library, type Point, type Route } from './model.ts'
+import { createEntity, newPoint, newRoute, statuses, modes, categoryIcons, openRoutePathLimit, type Coords, type Library, type Point, type Route } from './model.ts'
 import { googleLink } from './links.ts'
 
 const maxFile = 25 * 1024 * 1024
@@ -212,6 +212,13 @@ export async function readBackup(file: File): Promise<Library> {
     route.waypoints.every(point) && new Set([route.origin, ...route.waypoints, route.destination].map(point => point.id)).size === route.waypoints.length + 2 &&
     Array.isArray(route.tracks) && route.tracks.every(track => Array.isArray(track) && track.every(coords)) &&
     route.tracks.reduce((size, track) => size + track.length, 0) <= maxNodes &&
+    (route.openRoute === undefined || (object(route.openRoute) &&
+      typeof route.openRoute.fingerprint === 'string' && route.openRoute.fingerprint.length <= 4096 &&
+      number(route.openRoute.distance) && number(route.openRoute.duration) &&
+      Array.isArray(route.openRoute.path) && route.openRoute.path.length >= 2 &&
+      route.openRoute.path.length <= openRoutePathLimit && route.openRoute.path.every(coords) &&
+      Array.isArray(route.openRoute.legs) && route.openRoute.legs.length <= 49 &&
+      route.openRoute.legs.every(leg => object(leg) && number(leg.distance) && number(leg.duration)))) &&
     [route.distance, route.duration, route.stops].every(optionalNumber) &&
     maybeDate(route.planned) && maybeDate(route.completed) && (route.lastOpened === undefined || stamp(route.lastOpened)) &&
     photo(route.cover) && optionalId(route.categoryId) && optionalId(route.tripId) && Number.isSafeInteger(route.position) &&

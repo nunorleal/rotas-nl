@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { LocateFixed, MapPin, Maximize, Minimize, Minus, Plus } from 'lucide-react'
 import { browserKey, loadMaps, type Computed } from './google.ts'
-import { type Coords, type Route } from './model.ts'
+import { currentOpenRoute, type Coords, type Route } from './model.ts'
 
 export const mapColors = ['#0b9d83', '#5177d7', '#9b5bca', '#b96d18', '#ce5572', '#38862e']
 type Pin = Coords & { label: string; color: string; text: string }
@@ -14,7 +14,9 @@ function getData(routes: Route[], calculated?: Computed): MapData {
     const color = mapColors[routeIndex % mapColors.length]
     const routePoints = [route.origin, ...route.waypoints, route.destination]
     const result = routes.length === 1 ? calculated : undefined
-    const tracks = result?.path.length ? [result.path] : route.tracks.filter(track => track.length > 1)
+    const estimate = currentOpenRoute(route)
+    const tracks = result?.path.length ? [result.path]
+      : estimate ? [estimate.path] : route.tracks.filter(track => track.length > 1)
     for (const track of tracks) lines.push({ points: track, color, schematic: false })
     const coords = routePoints.map((point, index) => result?.markers[index] ?? point.coords)
     if (!tracks.length && coords.filter(Boolean).length > 1) {
@@ -127,6 +129,8 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
   const [expanded, setExpanded] = useState(false)
   const load = !!browserKey && enabled && online
   const googleVisible = load && ready && !error
+  const showsOpenRoute = (!googleVisible || !calculated?.path.length || routes.length > 1) &&
+    routes.some(route => currentOpenRoute(route))
   useEffect(() => {
     const connection = () => setOnline(navigator.onLine)
     window.addEventListener('online', connection)
@@ -209,12 +213,18 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
     <div ref={ref} className={`google-map ${googleVisible ? '' : 'map-hidden'}`} aria-label="Mapa Google interativo" />
     {!googleVisible && <OfflineMap data={offline} zoom={zoom} offset={offset} setOffset={setOffset} />}
     {!preview && <div className="map-context">
-      {googleVisible ? 'Mapa Google' : offline.points.length ? 'Traçado esquemático' :
+      {googleVisible ? 'Mapa Google' : offline.points.length ? showsOpenRoute ? 'Traçado calculado' : 'Traçado esquemático' :
         error || (load ? 'A carregar o mapa…' : 'Sem mapa online')}
       {!googleVisible && offline.points.length > 0 && error && <small>{error}</small>}
     </div>}
     {!googleVisible && !offline.points.length && !load && <div className="map-blank">Os pontos com coordenadas próprias aparecem aqui.</div>}
     {preview && <span className="map-preview-pin" aria-hidden="true"><MapPin size={14} /></span>}
+    {showsOpenRoute && (preview
+      ? <span className="map-attribution">© openrouteservice.org by HeiGIT · Map data © OpenStreetMap contributors</span>
+      : <div className="map-attribution">
+        <a href="https://openrouteservice.org/" target="_blank" rel="noopener noreferrer">© openrouteservice.org by HeiGIT</a>
+        {' · '}<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">Map data © OpenStreetMap contributors</a>
+      </div>)}
     {!preview && <div className="map-tools">
       {googleVisible && <button type="button" className="button secondary" aria-pressed={satellite}
         onClick={() => setSatellite(value => !value)}>{satellite ? 'Vista normal' : 'Satélite'}</button>}

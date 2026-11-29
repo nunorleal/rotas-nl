@@ -7,6 +7,11 @@ export type Status = typeof statuses[number]
 export type CategoryIcon = typeof categoryIcons[number]
 export type Mode = keyof typeof modes
 export type Coords = { lat: number; lng: number }
+export type OpenRouteEstimate = {
+  fingerprint: string; path: Coords[]; distance: number; duration: number
+  legs: { distance: number; duration: number }[]
+}
+export const openRoutePathLimit = 30000
 export type Point = { id: string; label: string; coords?: Coords; km?: number; min?: number }
 export type Entity = { id: string; createdAt: string; updatedAt: string; deleted?: boolean }
 
@@ -19,6 +24,7 @@ export type Route = Entity & {
   destination: Point
   waypoints: Point[]
   tracks: Coords[][]
+  openRoute?: OpenRouteEstimate
   distance?: number
   duration?: number
   stops?: number
@@ -97,6 +103,28 @@ export function coordinates(label: string): Coords | undefined {
 }
 export function pointValue(point: Point) {
   return point.coords ? `${point.coords.lat},${point.coords.lng}` : point.label.trim()
+}
+export function openRouteFingerprint(route: Route) {
+  return JSON.stringify([[route.origin, ...route.waypoints, route.destination].map(({ coords }) => coords ? [coords.lat, coords.lng] : null),
+    route.mode, route.tolls, route.highways, route.ferries])
+}
+export function currentOpenRoute(route: Route) {
+  return route.openRoute?.fingerprint === openRouteFingerprint(route) ? route.openRoute : undefined
+}
+export function clearStaleOpenRoute(route: Route): Route {
+  const estimate = route.openRoute
+  if (!estimate || currentOpenRoute(route)) return route
+  const clearLeg = (point: Point, index: number) => ({
+    ...point,
+    km: point.km === estimate.legs[index]?.distance ? undefined : point.km,
+    min: point.min === estimate.legs[index]?.duration ? undefined : point.min,
+  })
+  return {
+    ...route, openRoute: undefined, origin: clearLeg(route.origin, 0),
+    waypoints: route.waypoints.map((point, index) => clearLeg(point, index + 1)),
+    distance: route.distance === estimate.distance ? undefined : route.distance,
+    duration: route.duration === estimate.duration ? undefined : route.duration,
+  }
 }
 export function recoverLinkCoordinates(route: Route): Route {
   const points = [route.origin, ...route.waypoints, route.destination]

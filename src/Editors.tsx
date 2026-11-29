@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ChevronDown, ChevronUp, ExternalLink, Link2, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { interpretLink, canResolveShortLinks, compute, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { googleLink, isShortLink } from './links.ts'
-import { categoryIcons, coordinates, duration, km, modes, newPoint, openUrl, pointValue, statuses, today, travelSummary, type Category, type CategoryIcon, type Mode, type Point, type Route, type Status, type Trip } from './model.ts'
+import { categoryIcons, clearStaleOpenRoute, coordinates, currentOpenRoute, duration, km, modes, newPoint, openRouteFingerprint, openUrl, pointValue, statuses, today, travelSummary, type Category, type CategoryIcon, type Mode, type Point, type Route, type Status, type Trip } from './model.ts'
+import { calculateOpenRoute, openRouteKey } from './openrouteservice.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { Field, Modal, PhotoField, categoryGlyphs, categoryIconLabels } from './ui.tsx'
 
@@ -70,16 +71,37 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
       if (link && !googleLink(link)) throw new Error('Introduz um link HTTPS válido do Google Maps.')
       if (route.waypoints.some(point => !pointValue(point))) throw new Error('Preenche ou remove os pontos de passagem em branco.')
       const alreadyImported = route.source === 'file'
-      const legs = [route.origin, ...route.waypoints]
+      const draft = clearStaleOpenRoute(route)
+      const legs = [draft.origin, ...draft.waypoints]
       const legTotal = (key: 'km' | 'min') => legs.every(point => point[key] !== undefined)
         ? legs.reduce((total, point) => total + point[key]!, 0) : undefined
       await onSave({
-        ...route, name: route.name.trim(), originalUrl: link,
+        ...draft, name: route.name.trim(), originalUrl: link,
         source: alreadyImported ? 'file' : link ? 'link' : 'manual',
-        distance: route.distance ?? legTotal('km'), duration: route.duration ?? legTotal('min'),
+        distance: draft.distance ?? legTotal('km'), duration: draft.duration ?? legTotal('min'),
         completed: route.status === 'Realizado' ? route.completed || today() : route.completed,
       })
     })
+  }
+  async function applyOpenRoute(draft: Route, key: string) {
+    const estimate = await calculateOpenRoute(draft, key)
+    setRoute(current => {
+      if (openRouteFingerprint(current) !== estimate.fingerprint) return current
+      const valid = clearStaleOpenRoute(current)
+      const useLeg = (point: Point, index: number): Point => ({
+        ...point,
+        km: point.km ?? estimate.legs[index].distance,
+        min: point.min ?? estimate.legs[index].duration,
+      })
+      return {
+        ...valid, openRoute: estimate,
+        distance: valid.distance ?? estimate.distance,
+        duration: valid.duration ?? estimate.duration,
+        origin: useLeg(valid.origin, 0),
+        waypoints: valid.waypoints.map((point, index) => useLeg(point, index + 1)),
+      }
+    })
+    setShowPreview(true)
   }
   const fromLink = (input: string, expanded: boolean) => void run('link', async () => {
     setFeedback('')
@@ -98,19 +120,26 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
     }
     const importPoint = (label: string, coords: Point['coords'], saved?: Point) =>
       saved?.label === label ? { ...saved, coords: saved.coords ?? coords } : newPoint(label, coords)
-    setRoute(current => ({
-      ...current,
-      origin: points.origin ? importPoint(points.origin, points.coordinates?.[0], current.origin) : current.origin,
-      destination: points.destination ? importPoint(points.destination, points.coordinates?.at(-1), current.destination) : current.destination,
+    const parsed = {
+      origin: points.origin ? importPoint(points.origin, points.coordinates?.[0], route.origin) : route.origin,
+      destination: points.destination ? importPoint(points.destination, points.coordinates?.at(-1), route.destination) : route.destination,
       waypoints: points.waypoints.map((point, index) =>
-        importPoint(point, points.coordinates?.[index + 1], current.waypoints[index])),
-    }))
+        importPoint(point, points.coordinates?.[index + 1], route.waypoints[index])),
+    }
+    const draft = clearStaleOpenRoute({ ...route, ...parsed })
+    setRoute(current => ({ ...draft, originalUrl: current.originalUrl }))
     const labels = [points.origin, ...points.waypoints, points.destination]
     const plotted = labels.filter((label, index) => points.coordinates?.[index] || coordinates(label)).length
     const pointCount = labels.length
     setFeedback(plotted ? `${plotted === pointCount ? plotted : `${plotted} de ${pointCount}`} pontos com coordenadas. Confirma os pontos antes de guardar.`
       : 'Confirma os pontos identificados antes de guardar. O traçado precisa de coordenadas.')
     setShowPreview(true)
+    const key = openRouteKey()
+    if (key && draft.mode !== 'transit' && !currentOpenRoute(draft) &&
+        (draft.distance === undefined || draft.duration === undefined) &&
+        [draft.origin, ...draft.waypoints, draft.destination].every(point => point.coords)) {
+      await applyOpenRoute(draft, key)
+    }
   })
   const recalculate = () => void run('google', async () => {
     if (!token) throw new Error('Inicia sessão nas Definições para usar o cálculo Google.')
@@ -136,14 +165,15 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
   })
   return <Modal title={editing ? 'Editar trajeto' : 'Adicionar trajeto'} subtitle="Guarda um link do Google Maps ou preenche os dados do percurso." close={close} wide>
     <form onSubmit={save} className="form-shell">
-      <fieldset className="modal-body form-grid" disabled={!!busy}>
+      <div className="modal-body"><fieldset className="form-grid" disabled={!!busy}>
         <div className="link-box full">
           <Field label="Link original do Google Maps" wide>
             <input inputMode="url" value={route.originalUrl} maxLength={16000} placeholder="https://maps.app.goo.gl/…"
               onChange={event => { set('originalUrl', event.target.value); setExpandedLink(''); setUseManualLink(false); setFeedback('') }}
               onPaste={event => {
                 const link = event.clipboardData.getData('text').trim()
-                if (!canResolveShortLinks || !googleLink(link)) return
+                const parsed = googleLink(link)
+                if (!parsed || (!canResolveShortLinks && isShortLink(parsed))) return
                 event.preventDefault()
                 set('originalUrl', link)
                 setExpandedLink('')
@@ -180,6 +210,16 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
             onChange={event => set('distance', numeric(event.target.value))} /></Field>
           <Field label="Duração estimada (min)"><input type="number" min="0" step="any" value={route.duration ?? ''}
             onChange={event => set('duration', numeric(event.target.value))} /></Field>
+          <div className="actions full">
+            <button type="button" className="button secondary" disabled={!openRouteKey() || route.mode === 'transit' || !!currentOpenRoute(route)}
+              onClick={() => void run('openroute', () => applyOpenRoute(route, openRouteKey()))}>
+              <Sparkles size={16} />{busy === 'openroute' ? 'A calcular…' : 'Calcular com openrouteservice'}</button>
+          </div>
+          <p className="form-hint full">{!openRouteKey() ? 'Adiciona a tua chave gratuita em Definições → openrouteservice.'
+            : route.mode === 'transit' ? 'O cálculo está disponível para carro, mota com perfil de carro, bicicleta e caminhada.'
+            : currentOpenRoute(route) ? 'Traçado calculado pelo openrouteservice. Podes rever os valores antes de guardar.'
+            : route.mode === 'two-wheeler' ? 'Para mota, o cálculo utiliza o perfil de carro.'
+            : 'O cálculo usa as coordenadas da partida, do destino e das paragens.'}</p>
           <div className="link-box full">
             <Field label="Resumo de uma rota no Google Maps">
               <input value={summary} maxLength={300} placeholder="Ex. 4 h 22 min (215 km)" onChange={event => {
@@ -266,7 +306,7 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
           </div>
           {route.scenic && <p className="form-hint">Adiciona pontos de passagem nas estradas panorâmicas que queres percorrer.</p>}
         </div>
-      </fieldset>
+      </fieldset></div>
       <div className="modal-foot">{error && <p className="error" role="alert">{error}</p>}
         <button type="button" className="button secondary" onClick={close} disabled={!!busy}>Cancelar</button>
         <button className="button primary" disabled={!!busy}>{busy === 'save' ? 'A guardar…' : 'Guardar trajeto'}</button>
@@ -289,7 +329,7 @@ export function TripEditor({ initial, editing, onSave, onClose }: { initial: Tri
         await onSave({ ...trip, name: trip.name.trim() })
       })
     }}>
-      <fieldset className="modal-body form-grid" disabled={!!busy}>
+      <div className="modal-body"><fieldset className="form-grid" disabled={!!busy}>
         <Field label="Nome" wide><input required value={trip.name} maxLength={180} onChange={event => set('name', event.target.value)} /></Field>
         <Field label="Destino"><input value={trip.destination} maxLength={300} onChange={event => set('destination', event.target.value)} /></Field>
         <Field label="Estado"><select value={trip.status} onChange={event => set('status', event.target.value as Status)}>
@@ -299,7 +339,7 @@ export function TripEditor({ initial, editing, onSave, onClose }: { initial: Tri
         <Field label="Descrição" wide><textarea value={trip.description} maxLength={10000} onChange={event => set('description', event.target.value)} /></Field>
         <Field label="Notas gerais" wide><textarea value={trip.notes} maxLength={12000} onChange={event => set('notes', event.target.value)} /></Field>
         <PhotoField value={trip.cover} onChange={value => set('cover', value)} />
-      </fieldset>
+      </fieldset></div>
       <div className="modal-foot">{error && <p role="alert" className="error">{error}</p>}
         <button type="button" className="button secondary" onClick={close} disabled={!!busy}>Cancelar</button>
         <button className="button primary" disabled={!!busy}>{busy ? 'A guardar…' : 'Guardar viagem'}</button>
@@ -320,7 +360,7 @@ export function CategoryEditor({ initial, editing, onSave, onClose }: { initial:
         await onSave({ ...category, name: category.name.trim() })
       })
     }}>
-      <fieldset className="modal-body form-grid" disabled={!!busy}>
+      <div className="modal-body"><fieldset className="form-grid" disabled={!!busy}>
         <Field label="Nome"><input required value={category.name} maxLength={80} onChange={event => set('name', event.target.value)} /></Field>
         <Field label="Cor"><input type="color" value={category.color} onChange={event => set('color', event.target.value)} /></Field>
         <div className="full">
@@ -331,7 +371,7 @@ export function CategoryEditor({ initial, editing, onSave, onClose }: { initial:
               title={categoryIconLabels[icon]} aria-pressed={category.icon === icon} onClick={() => set('icon', icon as CategoryIcon)}><Icon size={20} /></button>
           })}</div>
         </div>
-      </fieldset>
+      </fieldset></div>
       <div className="modal-foot">{error && <p role="alert" className="error">{error}</p>}
         <button type="button" className="button secondary" disabled={!!busy} onClick={onClose}>Cancelar</button>
         <button className="button primary" disabled={!!busy}>{busy ? 'A guardar…' : 'Guardar categoria'}</button>

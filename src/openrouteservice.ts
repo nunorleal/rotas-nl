@@ -1,0 +1,79 @@
+import { openRouteFingerprint, openRoutePathLimit, type Coords, type OpenRouteEstimate, type Route } from './model.ts'
+
+const keyStorage = 'rotas-nl-openrouteservice-key'
+export const heiGitAccount = 'https://account.heigit.org/'
+const profiles = {
+  driving: 'driving-car', 'two-wheeler': 'driving-car', bicycling: 'cycling-regular', walking: 'foot-walking', transit: '',
+}
+
+export function openRouteKey() {
+  try { return localStorage.getItem(keyStorage) ?? '' }
+  catch { return '' }
+}
+export function saveOpenRouteKey(value: string) {
+  const key = value.trim()
+  if (key && (key.length > 512 || /[^!-~]/.test(key))) throw new Error('A chave contém caracteres inválidos.')
+  if (key) localStorage.setItem(keyStorage, key)
+  else localStorage.removeItem(keyStorage)
+}
+
+const finitePositive = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+type Measure = { distance?: unknown; duration?: unknown }
+type Feature = { geometry?: { type?: string; coordinates?: unknown[] }; properties?: { summary?: Measure; segments?: Measure[] } }
+
+const pending = new Map<string, Promise<OpenRouteEstimate>>()
+
+export async function calculateOpenRoute(route: Route, key: string): Promise<OpenRouteEstimate> {
+  const profile = profiles[route.mode]
+  if (!profile) throw new Error('O openrouteservice não calcula percursos de transportes públicos.')
+  const points = [route.origin, ...route.waypoints, route.destination].map(point => point.coords)
+  if (points.length > 50) throw new Error('O openrouteservice aceita até 50 pontos por trajeto.')
+  if (points.some(point => !point)) throw new Error('Inclui coordenadas na partida, destino e em todas as paragens.')
+  const coordinates = (points as Coords[]).map(({ lat, lng }) => [lng, lat])
+  const avoids = [
+    route.ferries && 'ferries',
+    profile === 'driving-car' && route.highways && 'highways',
+    profile === 'driving-car' && route.tolls && 'tollways',
+  ].filter(Boolean)
+  const fingerprint = openRouteFingerprint(route)
+  const pendingKey = key + ':' + fingerprint
+  const previous = pending.get(pendingKey)
+  if (previous) return previous
+  const request = (async () => {
+    const response = await fetch('https://api.heigit.org/openrouteservice/v2/directions/' + profile + '/geojson', {
+      method: 'POST', signal: AbortSignal.timeout(20000), credentials: 'omit', referrerPolicy: 'no-referrer',
+      redirect: 'error', headers: { Authorization: key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ coordinates, units: 'm', ...(avoids.length ? { options: { avoid_features: avoids } } : {}) }),
+    }).catch(() => { throw new Error('Não foi possível ligar ao openrouteservice. Tenta novamente.') })
+    if (response.status === 401 || response.status === 403) throw new Error('Confirma a chave e o limite disponível na conta HeiGIT.')
+    if (response.status === 429) throw new Error('O limite de pedidos do openrouteservice foi atingido.')
+    if (!response.ok) throw new Error('O openrouteservice não conseguiu calcular este trajeto. Revê os pontos e as preferências.')
+
+    const { features } = await response.json() as { features?: Feature[] }
+    const feature = features?.[0], geometry = feature?.geometry, summary = feature?.properties?.summary
+    const segments = feature?.properties?.segments
+    if (geometry?.type !== 'LineString' || !Array.isArray(geometry.coordinates) ||
+        geometry.coordinates.length < 2 || geometry.coordinates.length > openRoutePathLimit ||
+        !finitePositive(summary?.distance) || !finitePositive(summary?.duration) ||
+        !Array.isArray(segments) || segments.length !== points.length - 1 ||
+        segments.some(leg => !finitePositive(leg?.distance) || !finitePositive(leg?.duration))) {
+      throw new Error('A resposta do openrouteservice está incompleta ou excede o tamanho suportado.')
+    }
+    const path = geometry.coordinates.map(point => {
+      if (!Array.isArray(point) || typeof point[0] !== 'number' || !(Math.abs(point[0]) <= 180) ||
+          typeof point[1] !== 'number' || !(Math.abs(point[1]) <= 90)) {
+        throw new Error('O openrouteservice devolveu coordenadas inválidas.')
+      }
+      return { lng: point[0], lat: point[1] }
+    })
+    return {
+      fingerprint, path, distance: summary.distance / 1000, duration: summary.duration / 60,
+      legs: (segments as { distance: number; duration: number }[]).map(leg => ({
+        distance: leg.distance / 1000, duration: leg.duration / 60,
+      })),
+    }
+  })().finally(() => pending.delete(pendingKey))
+  pending.set(pendingKey, request)
+  return request
+}

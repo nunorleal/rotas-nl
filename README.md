@@ -54,6 +54,12 @@ A instalação do Pages guarda os trajetos no navegador. Com o serviço de resol
 
 Para ligar o Pages a um servidor de resolução, define a variável de repositório `MAPS_RESOLVER_URL` do GitHub Actions com o endereço HTTPS da função `/api/resolve-link`. No servidor, define `MAPS_RESOLVER_ORIGIN` com a origem do site Pages, por exemplo `https://nunorleal.github.io`. A função valida os redirecionamentos e recebe apenas o link introduzido.
 
+## Cálculo com openrouteservice
+
+Em **Definições → openrouteservice**, abre a conta HeiGIT e guarda no Rotas NL a chave Standard gratuita. A chave fica no navegador. Ao calcular, o Rotas NL envia as coordenadas à HeiGIT. Esta integração funciona no GitHub Pages.
+
+Quando interpretas um link com coordenadas completas, a aplicação calcula os valores em falta. Também podes usar **Calcular com openrouteservice** ao editar um trajeto. A app mostra e guarda os quilómetros, a duração, os troços e o traçado calculado. Os valores já introduzidos são preservados. O cálculo usa o perfil de carro para mota e requer coordenadas em todos os pontos.
+
 ## Publicar no Vercel
 
 1. Publica o repositório no GitHub e importa-o no Vercel, com a raiz deste projeto e a predefinição **Vite**.

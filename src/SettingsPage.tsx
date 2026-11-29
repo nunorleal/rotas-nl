@@ -3,6 +3,7 @@ import type { Session } from '@supabase/supabase-js'
 import { Cloud, CloudOff, Download, FileDown, FileUp, KeyRound, Mail, Monitor, Moon, Pencil, Plus, RefreshCcw, Smartphone, Sun, Tags, Trash2 } from 'lucide-react'
 import { browserKey, canResolveShortLinks, hasServerFunctions } from './google.ts'
 import type { Category, Settings } from './model.ts'
+import { heiGitAccount, openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
 import { cloud, useLibrary } from './useLibrary.ts'
 import { categoryGlyphs, Field, PageTitle } from './ui.tsx'
 
@@ -40,6 +41,8 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
   const [fileBusy, setFileBusy] = useState(false)
   const [checking, setChecking] = useState(false)
   const [integration, setIntegration] = useState('')
+  const [routingKey, setRoutingKey] = useState('')
+  const [routingConfigured, setRoutingConfigured] = useState(() => !!openRouteKey())
   const [standalone, setStandalone] = useState(window.matchMedia('(display-mode: standalone)').matches ||
     !!(navigator as Navigator & { standalone?: boolean }).standalone)
   useEffect(() => {
@@ -173,6 +176,33 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
           finally { setChecking(false) }
         }}><RefreshCcw size={17} />{checking ? 'A verificar…' : 'Verificar integração'}</button>}
         {integration && <p role="status" className="notice">{integration}</p>}
+      </SettingsSection>
+
+      <SettingsSection title="openrouteservice" icon={<KeyRound size={19} />} text="Calcula quilómetros, duração e traçado com dados do OpenStreetMap.">
+        <form className="settings-login" onSubmit={event => {
+          event.preventDefault()
+          try {
+            saveOpenRouteKey(routingKey)
+            setRoutingConfigured(true)
+            setRoutingKey('')
+            notify('Chave do openrouteservice guardada neste navegador.')
+          } catch (error) { notify((error as Error).message, true) }
+        }}>
+          <Field label="Chave do openrouteservice">
+            <input type="password" autoComplete="off" spellCheck={false} maxLength={512} value={routingKey}
+              placeholder={routingConfigured ? 'Chave configurada' : 'Cola a chave Standard da HeiGIT'}
+              onChange={event => setRoutingKey(event.target.value)} required />
+          </Field>
+          <button className="button secondary" disabled={!routingKey.trim()}>Guardar chave</button>
+        </form>
+        <p className="form-hint">A chave fica neste navegador. Ao calcular, a app envia as coordenadas à HeiGIT.</p>
+        <div className="actions">
+          <a className="button secondary" href={heiGitAccount} target="_blank" rel="noopener noreferrer">Obter chave gratuita</a>
+          {routingConfigured && <button type="button" className="button ghost" onClick={() => {
+            try { saveOpenRouteKey(''); setRoutingConfigured(false); notify('Chave removida.') }
+            catch { notify('Não foi possível remover a chave.', true) }
+          }}>Remover chave</button>}
+        </div>
       </SettingsSection>
 
       <SettingsSection title="Importação e cópias de segurança" icon={<Download size={19} />} text="Importa ficheiros de navegação ou guarda uma cópia da biblioteca.">
