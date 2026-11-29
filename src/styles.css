@@ -199,13 +199,17 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
   font-weight: 650; white-space: nowrap; }
 .category-tag, .tag-neutral { color: var(--secondary); background: var(--surface-soft); }
 .tag-blue { color: #254a8b; background: #e7eefc; }.tag-gold { color: #784e10; background: #f9ebd3; }.tag-green { color: #286238; background: #e0f1e3; }
-.route-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 11px 11px 14px; }
+.route-card-foot { display: grid; align-content: center; gap: 6px; padding: 0 11px 11px 14px; }
+.route-card-foot > .google-button { justify-content: center; }
+.route-card-actions { display: grid; grid-template-columns: 1fr 1fr auto; align-items: stretch; gap: 4px; }
+.route-card-actions .route-menu summary { min-height: 33px; width: 35px; height: 100%; }
 .google-button { justify-content: flex-start; min-width: 0; }
 .route-menu { position: relative; flex: none; }
 .route-menu summary { list-style-type: none; border-color: var(--border); background: var(--surface); }
 .route-menu summary::-webkit-details-marker { display: none; }
 .route-menu[open] summary { color: var(--accent); }
-.dropdown { position: absolute; z-index: 15; right: 0; top: calc(100% + 6px); width: 224px; padding: 5px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-float); }
+.dropdown { position: absolute; z-index: 15; right: 0; top: calc(100% + 6px); width: 224px; padding: 5px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-float); overflow-y: auto; overscroll-behavior: contain; }
+.dropdown-above { top: auto; bottom: calc(100% + 6px); }
 .dropdown button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 7px; text-align: left; font-size: .85rem; }
 .dropdown button:hover:not(:disabled) { background: var(--surface-hover); }
 .collection-list .route-card { flex-direction: row; align-items: stretch; }

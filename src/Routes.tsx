@@ -28,34 +28,49 @@ export function OpenGoogle({ route, actions, prominent = false }: { route: Route
 export function RouteMenu({ route, actions }: { route: Route; actions: RouteActions }) {
   const menuRef = useRef<HTMLDetailsElement>(null)
   const [open, setOpen] = useState(false)
+  const [placement, setPlacement] = useState({ above: false, height: 360 })
   useEffect(() => {
     if (!open) return
-    const closeOutside = (event: PointerEvent) => {
+    const position = () => {
+      const menu = menuRef.current
+      if (!menu) return
+      const { top, bottom } = menu.getBoundingClientRect()
+      const below = window.innerHeight - bottom - 12
+      const above = top - 12
+      const opensAbove = below < 320 && above > below
+      setPlacement({ above: opensAbove, height: Math.max(80, Math.min(360, opensAbove ? above : below)) })
+    }
+    const closeOutside = (event: Event) => {
       const menu = menuRef.current
       if (menu && !event.composedPath().includes(menu)) menu.open = false
     }
+    position()
     document.addEventListener('pointerdown', closeOutside, true)
-    return () => document.removeEventListener('pointerdown', closeOutside, true)
+    document.addEventListener('focusin', closeOutside)
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, { passive: true })
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside, true)
+      document.removeEventListener('focusin', closeOutside)
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position)
+    }
   }, [open])
-  const options: { label: string; icon: ReactNode; act: () => void; disabled?: boolean; danger?: boolean }[] = [
+  const options: { label: string; icon: ReactNode; act: () => void; disabled?: boolean }[] = [
     { label: 'Consultar detalhes', icon: <MapPinned size={16} />, act: () => actions.view(route) },
-    { label: 'Editar', icon: <Pencil size={16} />, act: () => actions.edit(route) },
     { label: 'Duplicar', icon: <Copy size={16} />, act: () => actions.duplicate(route) },
     { label: 'Partilhar', icon: <Share2 size={16} />, act: () => actions.share(route), disabled: !openUrl(route) },
     { label: route.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos', icon: <Heart size={16} />, act: () => actions.favorite(route) },
     { label: 'Marcar como realizado', icon: <CheckCheck size={16} />, act: () => actions.complete(route), disabled: route.status === 'Realizado' },
     { label: 'Exportar GPX', icon: <FileDown size={16} />, act: () => actions.export(route, 'gpx') },
     { label: 'Exportar KML', icon: <FileDown size={16} />, act: () => actions.export(route, 'kml') },
-    { label: 'Eliminar', icon: <Trash2 size={16} />, act: () => actions.remove(route), danger: true },
   ]
-  return <details ref={menuRef} className="route-menu" onToggle={event => setOpen(event.currentTarget.open)} onBlur={event => {
-    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
-  }} onKeyDown={event => {
+  return <details ref={menuRef} className="route-menu" onToggle={event => setOpen(event.currentTarget.open)} onKeyDown={event => {
     if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() }
   }}>
     <summary className="icon-button" aria-label={`Ações de ${route.name}`}><Ellipsis size={20} /></summary>
-    <div className="dropdown">{options.map(option =>
-      <button type="button" key={option.label} className={option.danger ? 'danger-text' : ''} disabled={option.disabled} onClick={event => {
+    <div className={placement.above ? 'dropdown dropdown-above' : 'dropdown'} style={{ maxHeight: placement.height }}>{options.map(option =>
+      <button type="button" key={option.label} disabled={option.disabled} onClick={event => {
         const menu = event.currentTarget.closest('details')
         if (menu) { menu.open = false; menu.querySelector('summary')?.focus() }
         option.act()
@@ -91,7 +106,16 @@ export function RouteCards({ routes, categories, layout, actions }: { routes: Ro
         </div>
         <div className="route-tags"><CategoryTag category={category} /><StatusTag status={route.status} /></div>
       </div>
-      <div className="route-card-foot"><OpenGoogle route={route} actions={actions} /><RouteMenu route={route} actions={actions} /></div>
+      <div className="route-card-foot">
+        <OpenGoogle route={route} actions={actions} />
+        <div className="route-card-actions">
+          <button className="button secondary small" type="button" onClick={() => actions.edit(route)}
+            aria-label={`Editar trajeto ${route.name}`}><Pencil size={15} /> Editar</button>
+          <button className="button secondary small danger-text" type="button" onClick={() => actions.remove(route)}
+            aria-label={`Eliminar trajeto ${route.name}`}><Trash2 size={15} /> Eliminar</button>
+          <RouteMenu route={route} actions={actions} />
+        </div>
+      </div>
     </article>
   })}</div>
 }
@@ -188,6 +212,7 @@ export function RouteDetail({ route, category, trip, actions, token, mapsEnabled
     <PageTitle title={route.name} detail={source} actions={<>
       <OpenGoogle route={route} actions={actions} prominent />
       <button className="button secondary" onClick={() => actions.edit(route)}><Pencil size={16} /> Editar</button>
+      <button className="button secondary danger-text" onClick={() => actions.remove(route)}><Trash2 size={16} /> Eliminar</button>
       <RouteMenu route={route} actions={actions} />
     </>} />
     <div className="detail-layout">
