@@ -84,15 +84,19 @@ export function LayoutToggle({ layout, onChange }: { layout: Settings['layout'];
     <button type="button" title="Lista compacta" aria-label="Lista compacta" aria-pressed={layout === 'list'} onClick={() => onChange('list')}><List size={19} /></button>
   </div>
 }
-export function RouteCards({ routes, categories, layout, actions }: { routes: Route[]; categories: Category[]; layout: Settings['layout']; actions: RouteActions }) {
+export function RouteCards({ routes, categories, layout, actions, mapsEnabled }: {
+  routes: Route[]; categories: Category[]; layout: Settings['layout']; actions: RouteActions; mapsEnabled: boolean
+}) {
   return <div className={`route-collection collection-${layout}`}>{routes.map(route => {
     const category = categories.find(item => item.id === route.categoryId)
     const ownMap = layout === 'cards' && !route.cover &&
       (route.tracks.some(track => track.length > 1) || [route.origin, ...route.waypoints, route.destination].some(point => point.coords))
     return <article key={route.id} className="route-card">
-      <button className="cover-button" aria-label={`Ver ${route.name}`} onClick={() => actions.view(route)}>
-        {ownMap ? <MapPanel routes={[route]} enabled={false} preview /> : <Cover src={route.cover} />}
-      </button>
+      {ownMap ? <MapPanel routes={[route]} enabled={mapsEnabled} baseMap
+        preview={{ label: `Ver ${route.name}`, open: () => actions.view(route) }} /> :
+        <button className="cover-button" aria-label={`Ver ${route.name}`} onClick={() => actions.view(route)}>
+          <Cover src={route.cover} />
+        </button>}
       <div className="route-card-body">
         <div className="route-card-title">
           <button className="text-button route-name" onClick={() => actions.view(route)}>{route.name}</button>
@@ -142,8 +146,8 @@ export function passesFilters(route: Route, filters: Filter) {
     (!filters.status || route.status === filters.status)
 }
 
-export function RouteLibrary({ routes, categories, trips, favorites, layout, onLayout, actions, add, onCsv }: {
-  routes: Route[]; categories: Category[]; trips: Trip[]; favorites: boolean; layout: Settings['layout']
+export function RouteLibrary({ routes, categories, trips, favorites, layout, onLayout, actions, add, onCsv, mapsEnabled }: {
+  routes: Route[]; categories: Category[]; trips: Trip[]; favorites: boolean; layout: Settings['layout']; mapsEnabled: boolean
   onLayout: (value: Settings['layout']) => void; actions: RouteActions; add: () => void; onCsv: (routes: Route[]) => void
 }) {
   const [search, setSearch] = useState('')
@@ -183,7 +187,7 @@ export function RouteLibrary({ routes, categories, trips, favorites, layout, onL
       <LayoutToggle layout={layout} onChange={onLayout} />
     </div>
     {filtered.length ? <><p className="results-count" role="status">{filtered.length} {filtered.length === 1 ? 'trajeto' : 'trajetos'}</p>
-      <RouteCards routes={filtered} categories={categories} layout={layout} actions={actions} /></> :
+      <RouteCards routes={filtered} categories={categories} layout={layout} actions={actions} mapsEnabled={mapsEnabled} /></> :
       <div className="panel"><Empty title={available.length ? 'Nenhum resultado' : favorites ? 'Sem favoritos' : 'Ainda não tens trajetos'}
         icon={favorites ? <Heart size={24} /> : undefined}
         text={available.length ? 'Experimenta outra pesquisa ou ajusta os filtros.' : favorites ? 'Marca os teus trajetos preferidos com um coração.' : 'Guarda um percurso do Google Maps ou introduz os dados manualmente.'}

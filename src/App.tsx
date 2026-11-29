@@ -221,14 +221,14 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   let content: ReactNode
   if (!storage.ready) content = <div className="panel"><Empty title={storage.status === 'Armazenamento indisponível' ?
     'Armazenamento indisponível' : 'A carregar a biblioteca…'} /></div>
-  else if (page === 'inicio') content = <Dashboard routes={routes} trips={trips} categories={categories} layout={settings.layout}
+  else if (page === 'inicio') content = <Dashboard routes={routes} trips={trips} categories={categories} layout={settings.layout} mapsEnabled={mapsEnabled}
     onLayout={onLayout} actions={routeActions} add={() => addRoute()} addTrip={addTrip} openRoutes={() => go('trajetos')}
     openTrips={() => go('viagens')} openFavorites={() => go('favoritos')} openTrip={trip => go('viagens', trip.id)} />
   else if (page === 'trajetos' && route) content = <RouteDetail key={route.id} route={route} actions={routeActions}
     category={categories.find(item => item.id === route.categoryId)} trip={trips.find(item => item.id === route.tripId)}
     token={session?.access_token} mapsEnabled={mapsEnabled} />
   else if (page === 'trajetos' || page === 'favoritos') content = <RouteLibrary key={page} routes={routes} categories={categories}
-    trips={trips} favorites={page === 'favoritos'} layout={settings.layout} onLayout={onLayout} actions={routeActions} add={() => addRoute()} onCsv={onCsv} />
+    trips={trips} favorites={page === 'favoritos'} layout={settings.layout} mapsEnabled={mapsEnabled} onLayout={onLayout} actions={routeActions} add={() => addRoute()} onCsv={onCsv} />
   else if (page === 'viagens' && trip) content = <TripDetail key={trip.id} trip={trip} routes={routes} actions={routeActions}
     mapsEnabled={mapsEnabled} add={() => addRoute(trip.id)} edit={() => setEditor({ kind: 'trip', value: trip, editing: true })}
     remove={() => removeTrip(trip)} reorder={ordered => {

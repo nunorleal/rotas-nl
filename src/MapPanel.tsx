@@ -32,12 +32,14 @@ function getData(routes: Route[], calculated?: Computed): MapData {
   return { lines, pins, points: [...lines.flatMap(line => line.points), ...pins] }
 }
 
-function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled }: {
-  data: MapData; zoom: number; offset: [number, number]; setOffset: (point: [number, number]) => void; tilesEnabled: boolean
+function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled, preview }: {
+  data: MapData; zoom: number; offset: [number, number]; setOffset: (point: [number, number]) => void
+  tilesEnabled: boolean; preview: boolean
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{ x: number; y: number; offset: [number, number] } | null>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
+  const [visible, setVisible] = useState(false)
   useEffect(() => {
     const canvas = ref.current!
     const observer = new ResizeObserver(() => {
@@ -46,6 +48,13 @@ function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled }: {
     observer.observe(canvas)
     return () => observer.disconnect()
   }, [])
+  useEffect(() => {
+    if (!preview) return
+    const observer = new IntersectionObserver(([entry]) => { setVisible(entry.isIntersecting) })
+    observer.observe(ref.current!)
+    return () => observer.disconnect()
+  }, [preview])
+  const showTiles = tilesEnabled && (!preview || visible)
   const { width, height } = size
   const bounds = useMemo(() => {
     if (!data.points.length) return
@@ -68,8 +77,9 @@ function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled }: {
     const { worldX, worldY, firstLng, minX, maxX, minY, maxY } = bounds
     const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2
     const x = width / 2 + offset[0], y = height / 2 + offset[1]
-    const fit = Math.min(Math.max(1, width - 76) / Math.max(maxX - minX, 0.00001),
-      Math.max(1, height - 76) / Math.max(maxY - minY, 0.00001))
+    const padding = preview ? 36 : 76
+    const fit = Math.min(Math.max(1, width - padding) / Math.max(maxX - minX, 0.00001),
+      Math.max(1, height - padding) / Math.max(maxY - minY, 0.00001))
     const initial = minX === maxX && minY === maxY && tilesEnabled ? 256 * 2 ** 14 / 360 : fit
     const scale = tilesEnabled ? Math.min(256 * 2 ** 19 / 360, initial * zoom) : initial * zoom
     return {
@@ -81,9 +91,9 @@ function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled }: {
       top: y - (180 - centerY) * scale,
       worldSize: 360 * scale,
     }
-  }, [bounds, height, width, offset, tilesEnabled, zoom])
+  }, [bounds, height, width, offset, preview, tilesEnabled, zoom])
   const tiles: { id: string; url: string; left: number; top: number; size: number }[] = []
-  if (tilesEnabled && view) {
+  if (showTiles && view) {
     const level = Math.max(0, Math.min(19, Math.floor(Math.log2(view.worldSize / 256))))
     const count = 2 ** level, tileSize = view.worldSize / count
     const firstRow = Math.max(0, Math.floor(-view.top / tileSize))
@@ -113,7 +123,7 @@ function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled }: {
       ctx.lineJoin = 'round'
       ctx.lineCap = 'round'
       ctx.setLineDash(line.schematic ? [6, 8] : [])
-      if (tilesEnabled) {
+      if (showTiles) {
         ctx.strokeStyle = '#fff'
         ctx.lineWidth = 7
         ctx.stroke()
@@ -138,7 +148,7 @@ function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled }: {
       ctx.textBaseline = 'middle'
       ctx.fillText(pin.text, x, y + 0.5)
     }
-  }, [data, height, tilesEnabled, view, width])
+  }, [data, height, showTiles, view, width])
   return <>
     {tiles.length > 0 && <div className="map-tiles" aria-hidden="true">
       {tiles.map(tile => <img key={tile.id} src={tile.url} alt="" draggable={false} decoding="async"
@@ -160,8 +170,9 @@ function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled }: {
   </>
 }
 
-export function MapPanel({ routes, calculated, located, enabled, fullscreen = true, preview = false, baseMap = false }: {
-  routes: Route[]; calculated?: Computed; located?: Coords & { label: string }; enabled: boolean; fullscreen?: boolean; preview?: boolean; baseMap?: boolean
+export function MapPanel({ routes, calculated, located, enabled, fullscreen = true, preview, baseMap = false }: {
+  routes: Route[]; calculated?: Computed; located?: Coords & { label: string }; enabled: boolean; fullscreen?: boolean
+  preview?: { label: string; open: () => void }; baseMap?: boolean
 }) {
   const data = useMemo(() => {
     const data = getData(routes, calculated)
@@ -183,7 +194,7 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
   const [zoom, setZoom] = useState(1)
   const [offset, setOffset] = useState<[number, number]>([0, 0])
   const [expanded, setExpanded] = useState(false)
-  const load = !!browserKey && enabled && online
+  const load = !preview && !!browserKey && enabled && online
   const googleVisible = load && ready && !error
   const streetTiles = baseMap && enabled && online && !googleVisible && offline.points.length > 0
   const showsOpenRoute = (!googleVisible || !calculated?.path.length || routes.length > 1) &&
@@ -268,22 +279,21 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
   }
   return <div className={`map-frame ${expanded ? 'map-expanded' : ''} ${preview ? 'map-card-preview' : ''}`}>
     <div ref={ref} className={`google-map ${googleVisible ? '' : 'map-hidden'}`} aria-label="Mapa Google interativo" />
-    {!googleVisible && <OfflineMap data={offline} zoom={zoom} offset={offset} setOffset={setOffset} tilesEnabled={streetTiles} />}
+    {!googleVisible && <OfflineMap data={offline} zoom={zoom} offset={offset} setOffset={setOffset} tilesEnabled={streetTiles} preview={!!preview} />}
     {!preview && <div className="map-context">
       {googleVisible ? 'Mapa Google' : offline.points.length ? showsOpenRoute ? 'Traçado calculado' : 'Traçado esquemático' :
         error || (load ? 'A carregar o mapa…' : 'Sem mapa online')}
       {!googleVisible && offline.points.length > 0 && error && <small>{error}</small>}
     </div>}
     {!googleVisible && !offline.points.length && !load && <div className="map-blank">Os pontos com coordenadas próprias aparecem aqui.</div>}
-    {preview && <span className="map-preview-pin" aria-hidden="true"><MapPin size={14} /></span>}
-    {showsOpenRoute && (preview
-      ? <span className="map-attribution">© openrouteservice.org by HeiGIT · Map data © OpenStreetMap contributors</span>
-      : <div className="map-attribution">
-        <a href="https://openrouteservice.org/" target="_blank" rel="noopener noreferrer">© openrouteservice.org by HeiGIT</a>
-        {' · '}<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">Map data © OpenStreetMap contributors</a>
-      </div>)}
-    {streetTiles && !showsOpenRoute && <div className="map-attribution">
-      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+    {preview && <button type="button" className="map-preview-button" aria-label={preview.label} onClick={preview.open}>
+      <span className="map-preview-pin" aria-hidden="true"><MapPin size={14} /></span>
+    </button>}
+    {(showsOpenRoute || streetTiles) && <div className="map-attribution">
+      {showsOpenRoute && <><a href="https://openrouteservice.org/" target="_blank" rel="noopener noreferrer">© openrouteservice.org by HeiGIT</a>{' · '}</>}
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+        {showsOpenRoute && 'Map data '}© OpenStreetMap contributors
+      </a>
     </div>}
     {!preview && <div className="map-tools">
       {googleVisible && <button type="button" className="button secondary" aria-pressed={satellite}

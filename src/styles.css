@@ -440,7 +440,9 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
   *,*::before,*::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
 
-.map-frame.map-card-preview { height: 124px; border: 0; border-radius: var(--radius) var(--radius) 0 0; pointer-events: none; }
+.map-frame.map-card-preview { height: 124px; border: 0; border-radius: var(--radius) var(--radius) 0 0; }
+.map-preview-button { position: absolute; inset: 0; width: 100%; }
+.map-preview-button:focus-visible { outline-offset: -3px; }
 .map-preview-pin { position: absolute; right: 9px; bottom: 9px; color: var(--accent); background: var(--surface); border-radius: 6px; padding: 4px; }
 .locate-point { color: var(--accent); font-size: .83rem; margin-top: 3px; }
 .dashboard-recent .section-line { flex-wrap: wrap; }

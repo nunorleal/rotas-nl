@@ -3,10 +3,10 @@ import { duration, formatDate, km, today, totals, type Category, type Route, typ
 import { LayoutToggle, RouteCards, type RouteActions } from './Routes.tsx'
 import { Empty, StatusTag } from './ui.tsx'
 
-export function Dashboard({ routes, trips, categories, layout, onLayout, actions, add, openTrips, openRoutes, openFavorites, openTrip, addTrip }: {
+export function Dashboard({ routes, trips, categories, layout, onLayout, actions, add, openTrips, openRoutes, openFavorites, openTrip, addTrip, mapsEnabled }: {
   routes: Route[]; trips: Trip[]; categories: Category[]; layout: Settings['layout']; onLayout: (value: Settings['layout']) => void
   actions: RouteActions; add: () => void; openTrips: () => void; openRoutes: () => void; openFavorites: () => void
-  openTrip: (trip: Trip) => void; addTrip: () => void
+  openTrip: (trip: Trip) => void; addTrip: () => void; mapsEnabled: boolean
 }) {
   const { planned, completed, time } = totals(routes)
   const recent = [...routes].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 4)
@@ -42,7 +42,7 @@ export function Dashboard({ routes, trips, categories, layout, onLayout, actions
           <LayoutToggle layout={layout} onChange={onLayout} />
           <button className="text-button see-all" onClick={openRoutes}>Ver todos <ArrowUpRight size={15} /></button>
         </div></div>
-        {recent.length ? <RouteCards routes={recent} categories={categories} layout={layout} actions={actions} /> :
+        {recent.length ? <RouteCards routes={recent} categories={categories} layout={layout} actions={actions} mapsEnabled={mapsEnabled} /> :
           <div className="panel"><Empty title="Ainda não tens trajetos"
             text="Cola um link do Google Maps para guardar o teu primeiro percurso."
             action="Adicionar trajeto" onAction={add} /></div>}
@@ -59,7 +59,7 @@ export function Dashboard({ routes, trips, categories, layout, onLayout, actions
     </div>
     <section className="dashboard-favorites">
       <div className="section-line"><h2>Favoritos</h2><button className="text-button see-all" onClick={openFavorites}>Ver todos <ArrowUpRight size={15} /></button></div>
-      {favorites.length ? <RouteCards routes={favorites} categories={categories} layout={layout} actions={actions} /> :
+      {favorites.length ? <RouteCards routes={favorites} categories={categories} layout={layout} actions={actions} mapsEnabled={mapsEnabled} /> :
         <div className="panel"><Empty compact icon={<Heart size={22} />} title="Sem favoritos" text="Toca no coração de um trajeto para o guardar aqui." /></div>}
     </section>
   </>
