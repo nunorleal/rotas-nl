@@ -73,6 +73,8 @@ No Safari do iPhone ou iPad, usa **Partilhar → Adicionar ao ecrã principal**.
 - Importa GPX, KML e KMZ em **Definições**. Para My Maps, exporta primeiro o mapa em KML ou KMZ. São importados pontos e traçados estáticos.
 - Nos detalhes de um trajeto, exporta GPX ou KML com coordenadas próprias. Na lista, exporta os resultados filtrados em CSV.
 - O restauro de JSON junta os registos da cópia à biblioteca. Os identificadores existentes são substituídos após confirmação.
+- Em **Definições**, podes incluir a chave do openrouteservice na exportação JSON para a restaurar noutro dispositivo. O ficheiro com a chave deve ficar num local privado. Ao restaurar, a aplicação pede confirmação antes de guardar a chave no navegador.
+- Os detalhes do trajeto mostram as estradas e localidades do OpenStreetMap por baixo do traçado quando há ligação e a integração Google está indisponível. Sem ligação, o traçado guardado continua visível.
 - Nos gráficos, a data de cada trajeto é a de realização, a prevista ou, na falta destas, a de criação. Seleciona uma barra para ver o valor.
 - As rotas podem ser arrastadas na lista de etapas em computador. Os botões **Subir** e **Descer** também permitem reordenar por toque e teclado.
 

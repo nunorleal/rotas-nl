@@ -13,6 +13,7 @@ import { cloud, useLibrary } from './useLibrary.ts'
 import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today,
   type Category, type Route, type Settings, type Trip } from './model.ts'
 import { download, exportCsv, exportRoute, importGeo, readBackup } from './transfer.ts'
+import { openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
 
 const navigation = [
   { key: 'inicio', label: 'Início', icon: House },
@@ -181,10 +182,24 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     })
   }
   const restoreBackup = async (file: File) => {
-    const source = await readBackup(file)
+    const { library: source, openrouteserviceKey } = await readBackup(file)
     if (!window.confirm('Restaurar os registos da cópia? Os registos com o mesmo identificador serão substituídos.')) return
+    const restoreKey = openrouteserviceKey && openrouteserviceKey !== openRouteKey() &&
+      window.confirm(openRouteKey() ? 'Substituir também a chave do openrouteservice deste navegador pela chave da cópia?'
+        : 'Guardar também neste navegador a chave do openrouteservice incluída na cópia?')
     await storage.save(...kinds.flatMap(kind => source[kind].map(value => ({ kind, value }))))
-    notify('Cópia de segurança restaurada.')
+    if (restoreKey && openrouteserviceKey) {
+      try {
+        saveOpenRouteKey(openrouteserviceKey)
+        notify('Cópia de segurança e chave do openrouteservice restauradas.')
+      } catch { notify('A biblioteca foi restaurada. O navegador não conseguiu guardar a chave.', true) }
+    } else notify('Cópia de segurança restaurada.')
+  }
+  const exportBackup = (includeKey: boolean) => {
+    const openrouteserviceKey = includeKey ? openRouteKey() : ''
+    download('rotas-nl-' + today() + (openrouteserviceKey ? '-com-chave' : '') + '.json',
+      JSON.stringify({ app: 'Rotas NL', version: 1, exportedAt: new Date().toISOString(), library,
+        ...(openrouteserviceKey ? { openrouteserviceKey } : {}) }, null, 2), 'application/json')
   }
   const importFile = async (file: File) => {
     const incoming = await importGeo(file)
@@ -242,8 +257,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     closeCachedLibrary={closeCachedLibrary} library={storage} categories={categories}
     addCategory={() => setEditor({ kind: 'category', value: { ...createEntity(), name: '', color: '#14806f', icon: 'pin' }, editing: false })}
     editCategory={category => setEditor({ kind: 'category', value: category, editing: true })} removeCategory={removeCategory} notify={notify}
-    importFile={importFile} restoreBackup={restoreBackup} exportBackup={() => download('rotas-nl-' + today() + '.json',
-      JSON.stringify({ app: 'Rotas NL', version: 1, exportedAt: new Date().toISOString(), library }, null, 2), 'application/json')} />
+    importFile={importFile} restoreBackup={restoreBackup} exportBackup={exportBackup} />
 
   const close = () => setEditor(undefined)
   const detailed = !!(route || trip)

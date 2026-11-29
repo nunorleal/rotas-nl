@@ -32,80 +32,136 @@ function getData(routes: Route[], calculated?: Computed): MapData {
   return { lines, pins, points: [...lines.flatMap(line => line.points), ...pins] }
 }
 
-function OfflineMap({ data, zoom, offset, setOffset }: { data: MapData; zoom: number; offset: [number, number]; setOffset: (point: [number, number]) => void }) {
+function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled }: {
+  data: MapData; zoom: number; offset: [number, number]; setOffset: (point: [number, number]) => void; tilesEnabled: boolean
+}) {
   const ref = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{ x: number; y: number; offset: [number, number] } | null>(null)
+  const [size, setSize] = useState({ width: 0, height: 0 })
   useEffect(() => {
     const canvas = ref.current!
-    const render = () => {
-      const ratio = devicePixelRatio || 1
-      const { clientWidth: width, clientHeight: height } = canvas
-      if (!width || !height) return
-      canvas.width = width * ratio
-      canvas.height = height * ratio
-      const ctx = canvas.getContext('2d')
-      if (!ctx || !data.points.length) return
-      ctx.scale(ratio, ratio)
-      const first = data.points[0]
-      const worldX = (lng: number) => ((((lng - first.lng + 180) % 360) + 360) % 360) - 180
-      const worldY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + Math.max(-85, Math.min(85, lat)) * Math.PI / 360)) * 180 / Math.PI
-      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
-      for (const point of data.points) {
-        const x = worldX(point.lng), y = worldY(point.lat)
-        minX = Math.min(minX, x); maxX = Math.max(maxX, x)
-        minY = Math.min(minY, y); maxY = Math.max(maxY, y)
-      }
-      const scale = Math.min((width - 76) / Math.max(maxX - minX, 0.00001), (height - 76) / Math.max(maxY - minY, 0.00001)) * zoom
-      const project = (point: Coords): [number, number] => [
-        width / 2 + offset[0] + (worldX(point.lng) - (minX + maxX) / 2) * scale,
-        height / 2 + offset[1] - (worldY(point.lat) - (minY + maxY) / 2) * scale,
-      ]
-      for (const line of data.lines) {
-        ctx.beginPath()
-        line.points.forEach((point, index) => index ? ctx.lineTo(...project(point)) : ctx.moveTo(...project(point)))
-        ctx.strokeStyle = line.color
-        ctx.lineWidth = 4
-        ctx.lineJoin = 'round'
-        ctx.lineCap = 'round'
-        ctx.setLineDash(line.schematic ? [6, 8] : [])
-        ctx.stroke()
-      }
-      ctx.setLineDash([])
-      for (const pin of data.pins) {
-        const [x, y] = project(pin)
-        ctx.beginPath()
-        ctx.arc(x, y, 12, 0, Math.PI * 2)
-        ctx.fillStyle = pin.color
-        ctx.fill()
-        ctx.strokeStyle = 'white'
-        ctx.lineWidth = 2
-        ctx.stroke()
-        ctx.fillStyle = 'white'
-        ctx.font = 'bold 11px system-ui'
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillText(pin.text, x, y + 0.5)
-      }
-    }
-    const observer = new ResizeObserver(render)
+    const observer = new ResizeObserver(() => {
+      setSize({ width: canvas.clientWidth, height: canvas.clientHeight })
+    })
     observer.observe(canvas)
     return () => observer.disconnect()
-  }, [data, zoom, offset])
-  return <canvas ref={ref} className="offline-canvas" role="img" aria-label="Traçado de coordenadas próprias, sem mapa base"
-    onPointerDown={event => {
-      if (!data.points.length) return
-      event.currentTarget.setPointerCapture(event.pointerId)
-      drag.current = { x: event.clientX, y: event.clientY, offset }
-    }}
-    onPointerMove={event => {
-      const start = drag.current
-      if (start) setOffset([start.offset[0] + event.clientX - start.x, start.offset[1] + event.clientY - start.y])
-    }}
-    onPointerUp={() => { drag.current = null }} onLostPointerCapture={() => { drag.current = null }} />
+  }, [])
+  const { width, height } = size
+  const bounds = useMemo(() => {
+    if (!data.points.length) return
+    const firstLng = data.points[0].lng
+    const worldX = (lng: number) => ((((lng - firstLng + 180) % 360) + 360) % 360) - 180
+    const worldY = (lat: number) => Math.log(Math.tan(Math.PI / 4 +
+      Math.max(-85.05112878, Math.min(85.05112878, lat)) * Math.PI / 360)) * 180 / Math.PI
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+    for (const point of data.points) {
+      const x = worldX(point.lng), y = worldY(point.lat)
+      minX = Math.min(minX, x)
+      maxX = Math.max(maxX, x)
+      minY = Math.min(minY, y)
+      maxY = Math.max(maxY, y)
+    }
+    return { worldX, worldY, firstLng, minX, maxX, minY, maxY }
+  }, [data.points])
+  const view = useMemo(() => {
+    if (!bounds || !width || !height) return
+    const { worldX, worldY, firstLng, minX, maxX, minY, maxY } = bounds
+    const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2
+    const x = width / 2 + offset[0], y = height / 2 + offset[1]
+    const fit = Math.min(Math.max(1, width - 76) / Math.max(maxX - minX, 0.00001),
+      Math.max(1, height - 76) / Math.max(maxY - minY, 0.00001))
+    const initial = minX === maxX && minY === maxY && tilesEnabled ? 256 * 2 ** 14 / 360 : fit
+    const scale = tilesEnabled ? Math.min(256 * 2 ** 19 / 360, initial * zoom) : initial * zoom
+    return {
+      project: (point: Coords): [number, number] => [
+        x + (worldX(point.lng) - centerX) * scale,
+        y - (worldY(point.lat) - centerY) * scale,
+      ],
+      left: x - (firstLng + centerX + 180) * scale,
+      top: y - (180 - centerY) * scale,
+      worldSize: 360 * scale,
+    }
+  }, [bounds, height, width, offset, tilesEnabled, zoom])
+  const tiles: { id: string; url: string; left: number; top: number; size: number }[] = []
+  if (tilesEnabled && view) {
+    const level = Math.max(0, Math.min(19, Math.floor(Math.log2(view.worldSize / 256))))
+    const count = 2 ** level, tileSize = view.worldSize / count
+    const firstRow = Math.max(0, Math.floor(-view.top / tileSize))
+    const lastRow = Math.min(count, Math.ceil((height - view.top) / tileSize))
+    const firstCol = Math.floor(-view.left / tileSize)
+    const lastCol = Math.ceil((width - view.left) / tileSize)
+    for (let row = firstRow; row < lastRow; row++) {
+      for (let col = firstCol; col < lastCol; col++) {
+        const wrapped = ((col % count) + count) % count
+        tiles.push({ id: `${level}/${col}/${row}`, url: `https://tile.openstreetmap.org/${level}/${wrapped}/${row}.png`,
+          left: view.left + col * tileSize, top: view.top + row * tileSize, size: tileSize })
+      }
+    }
+  }
+  useEffect(() => {
+    const canvas = ref.current!
+    const ratio = devicePixelRatio || 1
+    canvas.width = width * ratio
+    canvas.height = height * ratio
+    const ctx = canvas.getContext('2d')
+    if (!ctx || !view) return
+    ctx.scale(ratio, ratio)
+    const { project } = view
+    for (const line of data.lines) {
+      ctx.beginPath()
+      line.points.forEach((point, index) => index ? ctx.lineTo(...project(point)) : ctx.moveTo(...project(point)))
+      ctx.lineJoin = 'round'
+      ctx.lineCap = 'round'
+      ctx.setLineDash(line.schematic ? [6, 8] : [])
+      if (tilesEnabled) {
+        ctx.strokeStyle = '#fff'
+        ctx.lineWidth = 7
+        ctx.stroke()
+      }
+      ctx.strokeStyle = line.color
+      ctx.lineWidth = 4
+      ctx.stroke()
+    }
+    ctx.setLineDash([])
+    for (const pin of data.pins) {
+      const [x, y] = project(pin)
+      ctx.beginPath()
+      ctx.arc(x, y, 12, 0, Math.PI * 2)
+      ctx.fillStyle = pin.color
+      ctx.fill()
+      ctx.strokeStyle = 'white'
+      ctx.lineWidth = 2
+      ctx.stroke()
+      ctx.fillStyle = 'white'
+      ctx.font = 'bold 11px system-ui'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(pin.text, x, y + 0.5)
+    }
+  }, [data, height, tilesEnabled, view, width])
+  return <>
+    {tiles.length > 0 && <div className="map-tiles" aria-hidden="true">
+      {tiles.map(tile => <img key={tile.id} src={tile.url} alt="" draggable={false} decoding="async"
+        referrerPolicy="strict-origin-when-cross-origin"
+        style={{ left: tile.left, top: tile.top, width: tile.size, height: tile.size }}
+        onError={event => { event.currentTarget.hidden = true }} />)}
+    </div>}
+    <canvas ref={ref} className="offline-canvas" role="img" aria-label="Traçado e pontos do percurso"
+      onPointerDown={event => {
+        if (!data.points.length) return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        drag.current = { x: event.clientX, y: event.clientY, offset }
+      }}
+      onPointerMove={event => {
+        const start = drag.current
+        if (start) setOffset([start.offset[0] + event.clientX - start.x, start.offset[1] + event.clientY - start.y])
+      }}
+      onPointerUp={() => { drag.current = null }} onLostPointerCapture={() => { drag.current = null }} />
+  </>
 }
 
-export function MapPanel({ routes, calculated, located, enabled, fullscreen = true, preview = false }: {
-  routes: Route[]; calculated?: Computed; located?: Coords & { label: string }; enabled: boolean; fullscreen?: boolean; preview?: boolean
+export function MapPanel({ routes, calculated, located, enabled, fullscreen = true, preview = false, baseMap = false }: {
+  routes: Route[]; calculated?: Computed; located?: Coords & { label: string }; enabled: boolean; fullscreen?: boolean; preview?: boolean; baseMap?: boolean
 }) {
   const data = useMemo(() => {
     const data = getData(routes, calculated)
@@ -129,6 +185,7 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
   const [expanded, setExpanded] = useState(false)
   const load = !!browserKey && enabled && online
   const googleVisible = load && ready && !error
+  const streetTiles = baseMap && enabled && online && !googleVisible && offline.points.length > 0
   const showsOpenRoute = (!googleVisible || !calculated?.path.length || routes.length > 1) &&
     routes.some(route => currentOpenRoute(route))
   useEffect(() => {
@@ -211,7 +268,7 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
   }
   return <div className={`map-frame ${expanded ? 'map-expanded' : ''} ${preview ? 'map-card-preview' : ''}`}>
     <div ref={ref} className={`google-map ${googleVisible ? '' : 'map-hidden'}`} aria-label="Mapa Google interativo" />
-    {!googleVisible && <OfflineMap data={offline} zoom={zoom} offset={offset} setOffset={setOffset} />}
+    {!googleVisible && <OfflineMap data={offline} zoom={zoom} offset={offset} setOffset={setOffset} tilesEnabled={streetTiles} />}
     {!preview && <div className="map-context">
       {googleVisible ? 'Mapa Google' : offline.points.length ? showsOpenRoute ? 'Traçado calculado' : 'Traçado esquemático' :
         error || (load ? 'A carregar o mapa…' : 'Sem mapa online')}
@@ -225,6 +282,9 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
         <a href="https://openrouteservice.org/" target="_blank" rel="noopener noreferrer">© openrouteservice.org by HeiGIT</a>
         {' · '}<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">Map data © OpenStreetMap contributors</a>
       </div>)}
+    {streetTiles && !showsOpenRoute && <div className="map-attribution">
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+    </div>}
     {!preview && <div className="map-tools">
       {googleVisible && <button type="button" className="button secondary" aria-pressed={satellite}
         onClick={() => setSatellite(value => !value)}>{satellite ? 'Vista normal' : 'Satélite'}</button>}

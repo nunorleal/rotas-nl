@@ -30,7 +30,7 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
   cachedAccount: boolean; closeCachedLibrary: () => void
   library: ReturnType<typeof useLibrary>; categories: Category[]; addCategory: () => void
   editCategory: (category: Category) => void; removeCategory: (category: Category) => void
-  exportBackup: () => void; restoreBackup: (file: File) => Promise<void>; importFile: (file: File) => Promise<void>
+  exportBackup: (includeKey: boolean) => void; restoreBackup: (file: File) => Promise<void>; importFile: (file: File) => Promise<void>
   notify: (message: string, error?: boolean) => void
 }) {
   const [email, setEmail] = useState('')
@@ -43,6 +43,7 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
   const [integration, setIntegration] = useState('')
   const [routingKey, setRoutingKey] = useState('')
   const [routingConfigured, setRoutingConfigured] = useState(() => !!openRouteKey())
+  const [includeRoutingKey, setIncludeRoutingKey] = useState(false)
   const [standalone, setStandalone] = useState(window.matchMedia('(display-mode: standalone)').matches ||
     !!(navigator as Navigator & { standalone?: boolean }).standalone)
   useEffect(() => {
@@ -157,8 +158,8 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
         <button className="button secondary" onClick={addCategory}><Plus size={17} /> Nova categoria</button>
       </SettingsSection>
 
-      <SettingsSection title="Google Maps Platform" icon={<KeyRound size={19} />} text="Controla a visualização e os cálculos online.">
-        <label className="setting-check"><input type="checkbox" checked={settings.mapsEnabled} onChange={event => onSettings({ mapsEnabled: event.target.checked })} /> Ativar integração Google</label>
+      <SettingsSection title="Mapas online" icon={<KeyRound size={19} />} text="Nos detalhes do trajeto, o mapa de fundo usa o OpenStreetMap quando a integração Google não está disponível.">
+        <label className="setting-check"><input type="checkbox" checked={settings.mapsEnabled} onChange={event => onSettings({ mapsEnabled: event.target.checked })} /> Ativar mapas online</label>
         <p className="form-hint">Chave do mapa · {browserKey ? 'configurada nesta instalação' : 'por configurar'}.</p>
         <p className="form-hint">{hasServerFunctions
           ? 'O cálculo e a localização de endereços usam funções de servidor. Os pedidos são iniciados por ti.'
@@ -199,7 +200,7 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
         <div className="actions">
           <a className="button secondary" href={heiGitAccount} target="_blank" rel="noopener noreferrer">Obter chave gratuita</a>
           {routingConfigured && <button type="button" className="button ghost" onClick={() => {
-            try { saveOpenRouteKey(''); setRoutingConfigured(false); notify('Chave removida.') }
+            try { saveOpenRouteKey(''); setRoutingConfigured(false); setIncludeRoutingKey(false); notify('Chave removida.') }
             catch { notify('Não foi possível remover a chave.', true) }
           }}>Remover chave</button>}
         </div>
@@ -214,15 +215,26 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
               void useFile(file, importFile)
             }} />
           </label>
-          <button className="button secondary" onClick={exportBackup}><FileDown size={17} /> Exportar JSON</button>
+          <button className="button secondary" onClick={() => {
+            exportBackup(includeRoutingKey)
+            setIncludeRoutingKey(false)
+          }}><FileDown size={17} /> Exportar JSON</button>
           <label className="button secondary upload"><FileUp size={17} /> Restaurar JSON
             <input type="file" accept=".json,application/json" disabled={fileBusy} onChange={event => {
               const file = event.currentTarget.files?.[0]
               event.currentTarget.value = ''
-              void useFile(file, restoreBackup)
+              void useFile(file, async selected => {
+                await restoreBackup(selected)
+                setRoutingConfigured(!!openRouteKey())
+              })
             }} />
           </label>
         </div>
+        {routingConfigured && <>
+          <label className="setting-check"><input type="checkbox" checked={includeRoutingKey}
+            onChange={event => setIncludeRoutingKey(event.target.checked)} /> Incluir a chave do openrouteservice no JSON</label>
+          {includeRoutingKey && <p className="form-hint">A chave ficará legível no ficheiro. Guarda-o num local privado.</p>}
+        </>}
         <p className="form-hint">Para o Google My Maps, importa o KML ou KMZ exportado a partir do teu mapa.</p>
       </SettingsSection>
 

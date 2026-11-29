@@ -10,9 +10,12 @@ export function openRouteKey() {
   try { return localStorage.getItem(keyStorage) ?? '' }
   catch { return '' }
 }
+export function validOpenRouteKey(key: unknown): key is string {
+  return typeof key === 'string' && key.length > 0 && key.length <= 512 && !/[^!-~]/.test(key)
+}
 export function saveOpenRouteKey(value: string) {
   const key = value.trim()
-  if (key && (key.length > 512 || /[^!-~]/.test(key))) throw new Error('A chave contém caracteres inválidos.')
+  if (key && !validOpenRouteKey(key)) throw new Error('A chave contém caracteres inválidos.')
   if (key) localStorage.setItem(keyStorage, key)
   else localStorage.removeItem(keyStorage)
 }

@@ -1,6 +1,7 @@
 import { strFromU8, unzipSync } from 'fflate'
 import { createEntity, newPoint, newRoute, statuses, modes, categoryIcons, openRoutePathLimit, type Coords, type Library, type Point, type Route } from './model.ts'
 import { googleLink } from './links.ts'
+import { validOpenRouteKey } from './openrouteservice.ts'
 
 const maxFile = 25 * 1024 * 1024
 const maxNodes = 50000
@@ -191,12 +192,16 @@ const entity = (value: unknown): value is Record<string, unknown> => object(valu
   stamp(value.createdAt) && stamp(value.updatedAt) && (value.deleted === undefined || typeof value.deleted === 'boolean')
 const named = (value: Record<string, unknown>) => typeof value.name === 'string' && !!value.name.trim() && value.name.length <= 180
 
-export async function readBackup(file: File): Promise<Library> {
+export async function readBackup(file: File): Promise<{ library: Library; openrouteserviceKey?: string }> {
   if (file.size > 120 * 1024 * 1024) throw new Error('A cópia de segurança excede 120 MB.')
   let data: unknown
   try { data = JSON.parse(await file.text()) } catch { throw new Error('A cópia de segurança não contém JSON válido.') }
   if (!object(data) || data.app !== 'Rotas NL' || data.version !== 1 || !object(data.library)) {
     throw new Error('O ficheiro não corresponde a uma cópia de segurança Rotas NL.')
+  }
+  const { openrouteserviceKey } = data
+  if (openrouteserviceKey !== undefined && !validOpenRouteKey(openrouteserviceKey)) {
+    throw new Error('A cópia contém uma chave do openrouteservice inválida.')
   }
   const library = data.library
   const unique = (items: unknown[]): items is Record<string, unknown>[] =>
@@ -232,7 +237,7 @@ export async function readBackup(file: File): Promise<Library> {
   const validSettings = typed.user_settings.every(settings =>
     ['system', 'light', 'dark'].includes(settings.theme) && ['cards', 'list'].includes(settings.layout) && typeof settings.mapsEnabled === 'boolean')
   if (!validRoutes || !validTrips || !validCategories || !validSettings) throw new Error('A cópia contém dados que não foi possível validar.')
-  return typed
+  return { library: typed, openrouteserviceKey }
 }
 
 export async function readPhoto(file: File) {

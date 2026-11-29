@@ -218,7 +218,7 @@ export function RouteDetail({ route, category, trip, actions, token, mapsEnabled
     </>} />
     <div className="detail-layout">
       <section className="detail-map">
-        <MapPanel routes={routes} calculated={result} located={activeLocation} enabled={mapsEnabled} />
+        <MapPanel routes={routes} calculated={result} located={activeLocation} enabled={mapsEnabled} baseMap />
         {!result && !activeLocation && !points.some(point => point.coords) && !route.tracks.some(track => track.length > 1) &&
           <div className="map-calculate">
             <button className="button secondary" onClick={() => actions.edit(route)}><MapPin size={17} /> Preencher pré-visualização</button>
