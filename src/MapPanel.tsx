@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { LocateFixed, MapPin, Maximize, Minimize, Minus, Plus } from 'lucide-react'
 import { browserKey, loadMaps, type Computed } from './google.ts'
 import { currentOpenRoute, type Coords, type Route } from './model.ts'
@@ -7,6 +7,19 @@ export const mapColors = ['#0b9d83', '#5177d7', '#9b5bca', '#b96d18', '#ce5572',
 type Pin = Coords & { label: string; color: string; text: string }
 type Line = { points: Coords[]; color: string; schematic: boolean }
 type MapData = { lines: Line[]; pins: Pin[]; points: Coords[] }
+type MapCamera = { zoom: number; offset: [number, number] }
+const fittedCamera: MapCamera = { zoom: 1, offset: [0, 0] }
+const clampZoom = (zoom: number) => Math.min(16, Math.max(0.25, zoom))
+
+function pinchPosition(touches: TouchList, canvas: HTMLCanvasElement) {
+  const first = touches[0], second = touches[1]
+  const rect = canvas.getBoundingClientRect()
+  return {
+    x: (first.clientX + second.clientX) / 2 - rect.left - rect.width / 2,
+    y: (first.clientY + second.clientY) / 2 - rect.top - rect.height / 2,
+    distance: Math.max(1, Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY)),
+  }
+}
 
 function getData(routes: Route[], calculated?: Computed): MapData {
   const lines: Line[] = [], pins: Pin[] = []
@@ -32,12 +45,13 @@ function getData(routes: Route[], calculated?: Computed): MapData {
   return { lines, pins, points: [...lines.flatMap(line => line.points), ...pins] }
 }
 
-function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled, preview }: {
-  data: MapData; zoom: number; offset: [number, number]; setOffset: (point: [number, number]) => void
+function OfflineMap({ data, camera, setCamera, tilesEnabled, preview }: {
+  data: MapData; camera: MapCamera; setCamera: Dispatch<SetStateAction<MapCamera>>
   tilesEnabled: boolean; preview: boolean
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
-  const drag = useRef<{ x: number; y: number; offset: [number, number] } | null>(null)
+  const drag = useRef<{ pointerId: number; x: number; y: number; offset: MapCamera['offset'] } | null>(null)
+  const { zoom, offset } = camera
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [visible, setVisible] = useState(false)
   useEffect(() => {
@@ -80,7 +94,8 @@ function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled, preview }: {
     const fit = Math.min(Math.max(1, width - padding) / Math.max(maxX - minX, 0.00001),
       Math.max(1, height - padding) / Math.max(maxY - minY, 0.00001))
     const initial = minX === maxX && minY === maxY && tilesEnabled ? 256 * 2 ** 14 / 360 : fit
-    const scale = tilesEnabled ? Math.min(256 * 2 ** 19 / 360, initial * zoom) : initial * zoom
+    const zoomLimit = tilesEnabled ? 256 * 2 ** 19 / (360 * initial) : Infinity
+    const scale = initial * Math.min(zoom, zoomLimit)
     return {
       project: (point: Coords): [number, number] => [
         x + (worldX(point.lng) - centerX) * scale,
@@ -89,8 +104,49 @@ function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled, preview }: {
       left: x - (firstLng + centerX + 180) * scale,
       top: y - (180 - centerY) * scale,
       worldSize: 360 * scale,
+      zoomLimit,
     }
   }, [bounds, height, width, offset, preview, tilesEnabled, zoom])
+  const zoomLimit = view?.zoomLimit ?? Infinity
+  const latestView = useRef({ camera, zoomLimit })
+  useLayoutEffect(() => { latestView.current = { camera, zoomLimit } }, [camera, zoomLimit])
+  const interactive = !preview && !!bounds
+  useEffect(() => {
+    if (!interactive) return
+    const canvas = ref.current!
+    let start: { position: ReturnType<typeof pinchPosition>; camera: MapCamera; zoomLimit: number } | undefined
+    // Leave single-finger scrolling to the browser and claim the gesture when a second finger joins.
+    const begin = (event: TouchEvent) => {
+      if (event.targetTouches.length < 2) { start = undefined; return }
+      if (event.cancelable) event.preventDefault()
+      drag.current = null
+      start = { position: pinchPosition(event.targetTouches, canvas), ...latestView.current }
+    }
+    const move = (event: TouchEvent) => {
+      if (event.targetTouches.length < 2) return
+      if (event.cancelable) event.preventDefault()
+      if (!start) { begin(event); return }
+      const position = pinchPosition(event.targetTouches, canvas)
+      const zoom = clampZoom(start.camera.zoom * position.distance / start.position.distance)
+      const ratio = Math.min(zoom, start.zoomLimit) / Math.min(start.camera.zoom, start.zoomLimit)
+      const [x, y] = start.camera.offset
+      setCamera({ zoom, offset: [
+        position.x - (start.position.x - x) * ratio,
+        position.y - (start.position.y - y) * ratio,
+      ] })
+    }
+    const cancel = () => { start = undefined; drag.current = null }
+    canvas.addEventListener('touchstart', begin, { passive: false })
+    canvas.addEventListener('touchmove', move, { passive: false })
+    canvas.addEventListener('touchend', begin)
+    canvas.addEventListener('touchcancel', cancel)
+    return () => {
+      canvas.removeEventListener('touchstart', begin)
+      canvas.removeEventListener('touchmove', move)
+      canvas.removeEventListener('touchend', begin)
+      canvas.removeEventListener('touchcancel', cancel)
+    }
+  }, [interactive, setCamera])
   const tiles: { id: string; url: string; left: number; top: number; size: number }[] = []
   if (showTiles && view) {
     const level = Math.max(0, Math.min(19, Math.floor(Math.log2(view.worldSize / 256))))
@@ -157,15 +213,17 @@ function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled, preview }: {
     </div>}
     <canvas ref={ref} className="offline-canvas" role="img" aria-label="Traçado e pontos do percurso"
       onPointerDown={event => {
-        if (!data.points.length) return
+        if (!interactive || drag.current || !event.isPrimary) return
         event.currentTarget.setPointerCapture(event.pointerId)
-        drag.current = { x: event.clientX, y: event.clientY, offset }
+        drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, offset }
       }}
       onPointerMove={event => {
         const start = drag.current
-        if (start) setOffset([start.offset[0] + event.clientX - start.x, start.offset[1] + event.clientY - start.y])
+        if (start?.pointerId !== event.pointerId) return
+        const offset: MapCamera['offset'] = [start.offset[0] + event.clientX - start.x, start.offset[1] + event.clientY - start.y]
+        setCamera(current => ({ ...current, offset }))
       }}
-      onPointerUp={() => { drag.current = null }} onLostPointerCapture={() => { drag.current = null }} />
+      onLostPointerCapture={event => { if (drag.current?.pointerId === event.pointerId) drag.current = null }} />
   </>
 }
 
@@ -190,8 +248,7 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const [satellite, setSatellite] = useState(false)
-  const [zoom, setZoom] = useState(1)
-  const [offset, setOffset] = useState<[number, number]>([0, 0])
+  const [camera, setCamera] = useState(fittedCamera)
   const [expanded, setExpanded] = useState(false)
   const load = !preview && !!browserKey && enabled && online
   const googleVisible = load && ready && !error
@@ -233,7 +290,7 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
         map.current.setCenter(bounds.getCenter())
         map.current.setZoom(14)
       } else map.current.fitBounds(bounds, 54)
-    } else { setZoom(1); setOffset([0, 0]) }
+    } else setCamera(fittedCamera)
   }
 
   useEffect(() => {
@@ -274,11 +331,11 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
 
   function changeZoom(direction: number) {
     if (googleVisible && map.current) map.current.setZoom((map.current.getZoom() ?? 6) + direction)
-    else setZoom(current => Math.min(16, Math.max(0.25, current * (direction > 0 ? 1.35 : 1 / 1.35))))
+    else setCamera(current => ({ ...current, zoom: clampZoom(current.zoom * 1.35 ** direction) }))
   }
   return <div className={`map-frame ${expanded ? 'map-expanded' : ''} ${preview ? 'map-card-preview' : ''}`}>
     <div ref={ref} className={`google-map ${googleVisible ? '' : 'map-hidden'}`} aria-label="Mapa Google interativo" />
-    {!googleVisible && <OfflineMap data={offline} zoom={zoom} offset={offset} setOffset={setOffset} tilesEnabled={streetTiles} preview={!!preview} />}
+    {!googleVisible && <OfflineMap data={offline} camera={camera} setCamera={setCamera} tilesEnabled={streetTiles} preview={!!preview} />}
     {!preview && <div className="map-context">
       {googleVisible ? 'Mapa Google' : offline.points.length ? showsOpenRoute ? 'Traçado calculado' : 'Traçado esquemático' :
         error || (load ? 'A carregar o mapa…' : 'Sem mapa online')}
