@@ -40,6 +40,8 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
   const [magicBusy, setMagicBusy] = useState(false)
   const [accessError, setAccessError] = useState('')
   const [pasteError, setPasteError] = useState('')
+  const [passwordError, setPasswordError] = useState('')
+  const [passwordBusy, setPasswordBusy] = useState(false)
   const [install, setInstall] = useState(installEvent)
   const [fileBusy, setFileBusy] = useState(false)
   const [checking, setChecking] = useState(false)
@@ -59,9 +61,8 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
       window.removeEventListener('appinstalled', installed)
     }
   }, [])
-  async function login(event: FormEvent) {
-    event.preventDefault()
-    if (!cloud || magicBusy) return
+  async function login() {
+    if (!cloud || magicBusy || passwordBusy) return
     setAccessError('')
     setMagicBusy(true)
     try {
@@ -86,7 +87,7 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
   }
   async function verifyCode(event: FormEvent) {
     event.preventDefault()
-    if (!cloud || !emailSentTo || magicBusy) return
+    if (!cloud || !emailSentTo || magicBusy || passwordBusy) return
     setMagicBusy(true)
     try {
       const { error } = await cloud.auth.verifyOtp({ email: emailSentTo, token: code.trim(), type: 'email' })
@@ -96,7 +97,7 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
   }
   async function verifyLink(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!cloud || magicBusy) return
+    if (!cloud || magicBusy || passwordBusy) return
     const form = event.currentTarget
     const input = String(new FormData(form).get('accessLink') ?? '')
     const credentials = emailAccessCredentials(input, import.meta.env.VITE_SUPABASE_URL)
@@ -121,6 +122,45 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
         setPasteError('Não foi possível iniciar sessão. Verifica a ligação à Internet e tenta novamente.')
       }
     } finally { setMagicBusy(false) }
+  }
+  async function submitPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!cloud || passwordBusy || magicBusy) return
+    const form = event.currentTarget
+    const submitter = (event.nativeEvent as SubmitEvent).submitter
+    if (!session && submitter?.getAttribute('value') === 'email-link') {
+      if (form.querySelector<HTMLInputElement>('input[type="email"]')?.reportValidity()) {
+        setPasswordError('')
+        await login()
+      }
+      return
+    }
+    const password = String(new FormData(form).get('password') ?? '')
+    setPasswordBusy(true)
+    setPasswordError('')
+    try {
+      if (session) {
+        const { error } = await cloud.auth.updateUser({ password })
+        if (error) throw error
+        form.reset()
+        notify('Palavra-passe guardada. Já podes entrar com o teu email e esta palavra-passe noutro dispositivo.')
+      } else {
+        const { error } = await cloud.auth.signInWithPassword({ email: email.trim(), password })
+        if (error) throw error
+      }
+    } catch (error) {
+      if (isAuthApiError(error) && error.code === 'invalid_credentials') {
+        setPasswordError('O email ou a palavra-passe não está correto. Se ainda não tens palavra-passe, cria uma no dispositivo onde já tens sessão.')
+      } else if (isAuthApiError(error) && error.code === 'weak_password') {
+        setPasswordError('Escolhe uma palavra-passe mais forte, com letras, números e símbolos.')
+      } else if (isAuthApiError(error) && error.code === 'reauthentication_needed') {
+        setPasswordError('O Supabase pede uma sessão recente para definir a palavra-passe. Volta a iniciar sessão com um link de acesso.')
+      } else if (isAuthApiError(error) && error.status === 429) {
+        setPasswordError('Foram feitas demasiadas tentativas. Aguarda um pouco antes de voltar a tentar.')
+      } else {
+        setPasswordError(session ? 'Não foi possível guardar a palavra-passe.' : 'Não foi possível iniciar sessão com a palavra-passe.')
+      }
+    } finally { setPasswordBusy(false) }
   }
   async function useFile(file: File | undefined, handler: (file: File) => Promise<void>) {
     if (!file) return
@@ -160,6 +200,15 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
               if (error) notify('Não foi possível terminar a sessão.', true)
             }}>Terminar sessão</button>
           </div>
+          <details className="settings-access-link">
+            <summary>Definir palavra-passe</summary>
+            <form className="settings-login" onSubmit={submitPassword}>
+              <Field label="Nova palavra-passe"><input name="password" type="password" autoComplete="new-password" minLength={8} required
+                onChange={() => setPasswordError('')} /></Field>
+              <button className="button secondary" disabled={passwordBusy}>Guardar palavra-passe</button>
+            </form>
+            {passwordError && <p className="error" role="alert">{passwordError}</p>}
+          </details>
           {!!library.conflicts.length && <div className="conflicts">
             <h3>Alterações em conflito</h3>
             <p>O mesmo registo foi alterado em dois dispositivos. Escolhe a versão a guardar.</p>
@@ -174,12 +223,18 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
             </div>)}
           </div>}
         </> : cloud ? <>
-          <form className="settings-login" onSubmit={login}>
-            <Field label="Email"><input type="email" name="email" autoComplete="email" value={email} required onChange={event => {
-              setEmail(event.target.value); setEmailSentTo(''); setCode(''); setAccessError('')
+          <form className="settings-login" onSubmit={submitPassword}>
+            <Field label="Email"><input type="email" name="email" autoComplete="username" value={email} required onChange={event => {
+              setEmail(event.target.value); setEmailSentTo(''); setCode(''); setAccessError(''); setPasswordError('')
             }} /></Field>
-            <button className="button secondary" disabled={magicBusy}><Mail size={17} />{magicBusy ? 'A processar…' : 'Enviar link de acesso'}</button>
+            <Field label="Palavra-passe"><input name="password" type="password" autoComplete="current-password" required
+              onChange={() => setPasswordError('')} /></Field>
+            <button className="button primary" disabled={passwordBusy || magicBusy}>Entrar</button>
+            <button type="submit" value="email-link" formNoValidate className="button secondary" disabled={passwordBusy || magicBusy}>
+              <Mail size={17} />Enviar link de acesso
+            </button>
           </form>
+          {passwordError && <p className="error" role="alert">{passwordError}</p>}
           {(accessError || (!emailSentTo && accessLinkError)) &&
             <p className="error" role="alert">{accessError || accessLinkError}</p>}
           <details className="settings-access-link" open={standalone}>
@@ -188,14 +243,14 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
             <form className="settings-login" onSubmit={verifyLink}>
               <Field label="Link do email"><input type="password" name="accessLink" autoComplete="off" maxLength={4096}
                 required onChange={() => setPasteError('')} /></Field>
-              <button className="button secondary" disabled={magicBusy}>Entrar com o link</button>
+              <button className="button secondary" disabled={magicBusy || passwordBusy}>Entrar com o link</button>
             </form>
             {pasteError && <p className="error" role="alert">{pasteError}</p>}
           </details>
           {emailSentTo && <form className="settings-login" onSubmit={verifyCode}>
             <Field label="Código do email"><input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}" value={code}
               onChange={event => setCode(event.target.value)} required /></Field>
-            <button className="button secondary" disabled={magicBusy}>Confirmar código</button>
+            <button className="button secondary" disabled={magicBusy || passwordBusy}>Confirmar código</button>
           </form>}
           {cachedAccount && <button className="button ghost" onClick={closeCachedLibrary}>Fechar a biblioteca da conta</button>}
         </> : <p className="form-hint">A sincronização fica disponível quando a instalação estiver ligada a um projeto Supabase.</p>}
