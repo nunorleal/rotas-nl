@@ -25,9 +25,9 @@ function SettingsSection({ title, icon, text, children }: { title: string; icon:
   </section>
 }
 export function SettingsPage({ settings, onSettings, session, library, categories, addCategory, editCategory, removeCategory,
-  exportBackup, restoreBackup, importFile, notify, cachedAccount, closeCachedLibrary }: {
+  exportBackup, restoreBackup, importFile, notify, cachedAccount, closeCachedLibrary, accessLinkError }: {
   settings: Settings; onSettings: (patch: Partial<Settings>) => void; session: Session | null
-  cachedAccount: boolean; closeCachedLibrary: () => void
+  cachedAccount: boolean; closeCachedLibrary: () => void; accessLinkError?: string
   library: ReturnType<typeof useLibrary>; categories: Category[]; addCategory: () => void
   editCategory: (category: Category) => void; removeCategory: (category: Category) => void
   exportBackup: (includeKey: boolean) => void; restoreBackup: (file: File) => Promise<void>; importFile: (file: File) => Promise<void>
@@ -149,7 +149,8 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
             }} /></Field>
             <button className="button secondary" disabled={magicBusy}><Mail size={17} />{magicBusy ? 'A processar…' : 'Enviar link de acesso'}</button>
           </form>
-          {accessError && <p className="error" role="alert">{accessError}</p>}
+          {(accessError || (!emailSentTo && accessLinkError)) &&
+            <p className="error" role="alert">{accessError || accessLinkError}</p>}
           {emailSentTo && <form className="settings-login" onSubmit={verifyCode}>
             <Field label="Código do email"><input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}" value={code}
               onChange={event => setCode(event.target.value)} required /></Field>

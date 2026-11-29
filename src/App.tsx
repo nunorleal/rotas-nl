@@ -35,7 +35,19 @@ function readCachedAccount() {
   catch { return undefined }
 }
 
-function readPage() {
+function readPage(): { page: Page; id?: string; accessLinkError?: string } {
+  if (cloud) {
+    const hash = new URLSearchParams(location.hash.slice(1))
+    const params = hash.has('error_code') || hash.has('error') ? hash : new URLSearchParams(location.search)
+    if (params.has('error_code') || params.has('error')) {
+      return {
+        page: 'definicoes',
+        accessLinkError: params.get('error_code') === 'otp_expired'
+          ? 'Este link de acesso expirou ou já foi utilizado. Pede um novo e abre-o neste dispositivo.'
+          : 'Não foi possível iniciar sessão com este link. Pede um novo link de acesso.',
+      }
+    }
+  }
   const [key, id] = location.hash.slice(1).split('/')
   return { page: navigation.find(entry => entry.key === key)?.key ?? 'inicio', id }
 }
@@ -80,7 +92,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   const [deletion, setDeletion] = useState<{ title: string; description: string; confirm: () => Promise<void> }>()
   const [toast, setToast] = useState<{ message: string; error: boolean }>()
   const [mapSelected, setMapSelected] = useState('')
-  const { page, id } = location
+  const { page, id, accessLinkError } = location
   const { library } = storage
   const routes = active(library.routes).map(recoverLinkCoordinates), trips = active(library.trips), categories = categoriesFor(library)
   const settings = library.user_settings.find(value => value.id === defaultSettings.id && !value.deleted) ?? defaultSettings
@@ -94,6 +106,13 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     window.addEventListener('hashchange', update)
     return () => window.removeEventListener('hashchange', update)
   }, [])
+  useEffect(() => {
+    if (!accessLinkError) return
+    const url = new URL(window.location.href)
+    for (const key of ['error', 'error_code', 'error_description']) url.searchParams.delete(key)
+    url.hash = 'definicoes'
+    window.history.replaceState(window.history.state, '', url)
+  }, [location])
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme
     const system = window.matchMedia('(prefers-color-scheme: dark)')
@@ -254,7 +273,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       <div className="overview-map"><MapPanel routes={mapRoutes} enabled={mapsEnabled} /></div>
     </>
   } else content = <SettingsPage settings={settings} onSettings={setSettings} session={session} cachedAccount={!!account}
-    closeCachedLibrary={closeCachedLibrary} library={storage} categories={categories}
+    closeCachedLibrary={closeCachedLibrary} library={storage} categories={categories} accessLinkError={accessLinkError}
     addCategory={() => setEditor({ kind: 'category', value: { ...createEntity(), name: '', color: '#14806f', icon: 'pin' }, editing: false })}
     editCategory={category => setEditor({ kind: 'category', value: category, editing: true })} removeCategory={removeCategory} notify={notify}
     importFile={importFile} restoreBackup={restoreBackup} exportBackup={exportBackup} />
