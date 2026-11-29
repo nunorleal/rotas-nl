@@ -1,4 +1,4 @@
-import { directionsUrl, googleLink } from './links.ts'
+import { directionsUrl, googleLink, isShortLink, parseDirections } from './links.ts'
 
 export const statuses = ['Por planear', 'Planeado', 'Em curso', 'Realizado'] as const
 export const modes = { driving: 'Carro', 'two-wheeler': 'Mota', bicycling: 'Bicicleta', walking: 'A pé', transit: 'Transportes públicos' }
@@ -97,6 +97,32 @@ export function coordinates(label: string): Coords | undefined {
 }
 export function pointValue(point: Point) {
   return point.coords ? `${point.coords.lat},${point.coords.lng}` : point.label.trim()
+}
+export function recoverLinkCoordinates(route: Route): Route {
+  const points = [route.origin, ...route.waypoints, route.destination]
+  if (points.every(point => point.coords) || route.tracks.length) return route
+  const url = googleLink(route.originalUrl)
+  if (!url || isShortLink(url)) return route
+  const imported = parseDirections(url)
+  const labels = [imported.origin, ...imported.waypoints, imported.destination]
+  if (!imported.coordinates || labels.length !== points.length ||
+      labels.some((label, index) => !label || label !== points[index].label)) return route
+  const positioned = points.map((point, index) => {
+    const coords = imported.coordinates?.[index]
+    return point.coords || !coords ? point : { ...point, coords }
+  })
+  return { ...route, origin: positioned[0], waypoints: positioned.slice(1, -1), destination: positioned.at(-1)! }
+}
+export function travelSummary(text: string): { distance: number; duration: number } | undefined {
+  const decimal = /(?<![\d.,-])(\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?)\s*km\b/gi
+  const time = /(?<![\d.,-])(?:(\d+)\s*h(?:(?:\s*)(\d+)\s*m(?:in)?)?|(\d+)\s*min)\b/gi
+  const distances = [...text.matchAll(decimal)]
+  const times = [...text.matchAll(time)]
+  if (distances.length !== 1 || times.length !== 1) return
+  const distance = Number(distances[0][1].replace(/\s/g, '').replace(',', '.'))
+  const [, hours, minutes, onlyMinutes] = times[0]
+  const duration = Number(hours ?? 0) * 60 + Number(minutes ?? onlyMinutes ?? 0)
+  if (Number.isFinite(distance) && Number.isFinite(duration)) return { distance, duration }
 }
 export function openUrl(route: Route) {
   if (route.originalUrl) return googleLink(route.originalUrl) ? route.originalUrl : ''

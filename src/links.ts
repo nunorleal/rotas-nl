@@ -34,12 +34,19 @@ type Directions = { origin: string; destination: string; waypoints: string[]; co
 
 function embeddedCoordinates(data: string, pointCount: number) {
   const tokens = data.split('!').slice(1)
-  if (!/^4m\d+$/.test(tokens[0]) || !/^4m\d+$/.test(tokens[1])) return
-  const routeEnd = 2 + Number(tokens[1].slice(2))
-  if (routeEnd > tokens.length || routeEnd > 1 + Number(tokens[0].slice(2))) return
+  // Shared links may put map settings groups before the directions group.
+  let group = 0
+  while (group < tokens.length && !/^4m\d+$/.test(tokens[group])) {
+    const metadata = /^\d+m(\d+)$/.exec(tokens[group])
+    if (!metadata) return
+    group += 1 + Number(metadata[1])
+  }
+  if (!/^4m\d+$/.test(tokens[group]) || !/^4m\d+$/.test(tokens[group + 1])) return
+  const routeEnd = group + 2 + Number(tokens[group + 1].slice(2))
+  if (routeEnd > tokens.length || routeEnd > group + 1 + Number(tokens[group].slice(2))) return
   const points: (Coords | undefined)[] = []
   // Each leading 1m group describes one stop. Only use a complete, ordered set of groups.
-  for (let index = 2; index < routeEnd && /^1m\d+$/.test(tokens[index]);) {
+  for (let index = group + 2; index < routeEnd && /^1m\d+$/.test(tokens[index]);) {
     const length = Number(tokens[index].slice(2))
     const next = index + length + 1
     if (next > routeEnd) return

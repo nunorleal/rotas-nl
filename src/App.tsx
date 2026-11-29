@@ -10,7 +10,7 @@ import { Statistics } from './Statistics.tsx'
 import { TripDetail, TripLibrary } from './Trips.tsx'
 import { Empty, PageTitle } from './ui.tsx'
 import { cloud, useLibrary } from './useLibrary.ts'
-import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newRoute, newTrip, normalize, openUrl, today,
+import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today,
   type Category, type Route, type Settings, type Trip } from './model.ts'
 import { download, exportCsv, exportRoute, importGeo, readBackup } from './transfer.ts'
 
@@ -80,7 +80,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   const [mapSelected, setMapSelected] = useState('')
   const { page, id } = location
   const { library } = storage
-  const routes = active(library.routes), trips = active(library.trips), categories = categoriesFor(library)
+  const routes = active(library.routes).map(recoverLinkCoordinates), trips = active(library.trips), categories = categoriesFor(library)
   const settings = library.user_settings.find(value => value.id === defaultSettings.id && !value.deleted) ?? defaultSettings
   const route = routes.find(route => route.id === id)
   const trip = trips.find(trip => trip.id === id)
@@ -212,7 +212,8 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
         kind: 'routes' as const, value: { ...value, position: start + index - ordered.length },
       }))))
     }} />
-  else if (page === 'viagens') content = <TripLibrary trips={trips} routes={routes} add={addTrip} view={trip => go('viagens', trip.id)} />
+  else if (page === 'viagens') content = <TripLibrary trips={trips} routes={routes} add={addTrip} view={trip => go('viagens', trip.id)}
+    edit={trip => setEditor({ kind: 'trip', value: trip, editing: true })} />
   else if (page === 'estatisticas') content = <Statistics routes={routes} categories={categories} trips={trips} />
   else if (page === 'mapa') {
     const selected = routes.find(route => route.id === mapSelected)

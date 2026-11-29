@@ -212,6 +212,7 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .trip-grid { grid-template-columns: repeat(auto-fit,minmax(min(275px,100%),1fr)); }
 .trip-card { display: flex; flex-direction: column; }
 .trip-card-body p + p { margin-top: 6px; }
+.trip-card-body .trip-edit { margin-top: 12px; }
 
 .detail-layout { display: grid; grid-template-columns: minmax(0,1.9fr) minmax(240px,1fr); gap: 13px; align-items: start; }
 .details-panel, .itinerary { padding: 17px; min-width: 0; }

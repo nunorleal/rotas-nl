@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { directionsUrl, googleLink, parseDirections } from '../src/links.ts'
-import { createEntity, duplicateRoute, km, newRoute, normalize, openUrl, totals, tripRoutes } from '../src/model.ts'
+import { createEntity, duplicateRoute, km, newPoint, newRoute, normalize, openUrl, recoverLinkCoordinates, totals, travelSummary, tripRoutes } from '../src/model.ts'
 import { resolveLink } from '../server/resolve.ts'
 import { entryKey, receiveCloud, saveChanges, type State, type RecordValue } from '../src/storage.ts'
 import { csvCell, exportRoute, readBackup } from '../src/transfer.ts'
@@ -23,8 +23,27 @@ test('associa coordenadas explícitas aos pontos, sem usar o centro do mapa', ()
   const b = '!1m5!1m1!1splaceB!2m2!1d-9.25!2d41.25'
   const url = (path: string) => new URL('https://www.google.com/maps/dir/' + path + '/@39,-9,8z/data%3D!4m14!4m13' + a + b + '!3e0')
   assert.deepEqual(parseDirections(url('A/B')).coordinates, [{ lat: 40.25, lng: -8.25 }, { lat: 41.25, lng: -9.25 }])
+  const shared = new URL(url('A/B').href.replace('!4m14', '!3m1!4b1!4m14'))
+  assert.deepEqual(parseDirections(shared), parseDirections(url('A/B')))
   assert.equal(parseDirections(url('A/C/B')).coordinates, undefined)
   assert.equal(parseDirections(url('A//B')).coordinates, undefined)
+  const legacy = {
+    ...newRoute(), originalUrl: shared.href,
+    origin: { ...newPoint('A'), km: 46 }, destination: newPoint('B'),
+  }
+  const recovered = recoverLinkCoordinates(legacy)
+  assert.deepEqual(recovered.origin.coords, { lat: 40.25, lng: -8.25 })
+  assert.equal(recovered.origin.km, 46)
+  assert.equal(recovered.origin.id, legacy.origin.id)
+  const renamed = { ...legacy, destination: newPoint('C') }
+  assert.equal(recoverLinkCoordinates(renamed), renamed)
+})
+test('interpreta apenas um resumo com quilómetros e duração', () => {
+  assert.deepEqual(travelSummary('De carro 4 h 22 min (215 km)'), { distance: 215, duration: 262 })
+  assert.deepEqual(travelSummary('38,2 km · 47 min'), { distance: 38.2, duration: 47 })
+  assert.deepEqual(travelSummary('4h 22m · 1 215 km'), { distance: 1215, duration: 262 })
+  assert.equal(travelSummary('4 h (215 km) ou 5 h (240 km)'), undefined)
+  assert.equal(travelSummary('215 km'), undefined)
 })
 test('constrói links universais dentro dos limites sem omitir pontos', () => {
   const link = directionsUrl('Lisboa', 'Braga', ['Santarém', 'Viseu', 'Porto'], 'driving', ['tolls'])

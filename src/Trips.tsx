@@ -5,7 +5,9 @@ import { OpenGoogle, type RouteActions } from './Routes.tsx'
 import { duration, formatDate, km, sum, tripRoutes, type Route, type Trip } from './model.ts'
 import { Cover, Empty, PageTitle, StatusTag } from './ui.tsx'
 
-export function TripLibrary({ trips, routes, add, view }: { trips: Trip[]; routes: Route[]; add: () => void; view: (trip: Trip) => void }) {
+export function TripLibrary({ trips, routes, add, view, edit }: {
+  trips: Trip[]; routes: Route[]; add: () => void; view: (trip: Trip) => void; edit: (trip: Trip) => void
+}) {
   const ordered = [...trips].sort((a, b) => (a.start || '9999').localeCompare(b.start || '9999') || a.name.localeCompare(b.name))
   return <>
     <PageTitle title="Viagens" detail="Organiza os teus trajetos por viagem, dia ou etapa."
@@ -18,7 +20,10 @@ export function TripLibrary({ trips, routes, add, view }: { trips: Trip[]; route
           <div className="section-line"><button className="text-button route-name" onClick={() => view(trip)}>{trip.name}</button><StatusTag status={trip.status} /></div>
           {trip.destination && <p><MapPin size={15} />{trip.destination}</p>}
           {(trip.start || trip.end) && <p><CalendarDays size={15} />{[trip.start, trip.end].filter(Boolean).map(formatDate).join(' – ')}</p>}
-          <p><RouteIcon size={15} />{legs.length} {legs.length === 1 ? 'trajeto' : 'trajetos'} · {km(sum(legs, 'distance'))}</p>
+          <p><RouteIcon size={15} />{legs.length} {legs.length === 1 ? 'trajeto' : 'trajetos'} · {km(legs.some(leg => leg.distance !== undefined) ? sum(legs, 'distance') : undefined)}</p>
+          <button className="button secondary small trip-edit" onClick={() => edit(trip)} aria-label={`Editar viagem ${trip.name}`}>
+            <Pencil size={15} /> Editar viagem
+          </button>
         </div>
       </article>
     })}</div> : <div className="panel"><Empty icon={<Luggage size={24} />} title="Ainda não tens viagens"
@@ -33,7 +38,7 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, add, edit, remo
   const legs = useMemo(() => tripRoutes(routes, trip.id), [routes, trip.id])
   const [dragging, setDragging] = useState('')
   const [dropAt, setDropAt] = useState('')
-  const [showMap, setShowMap] = useState(false)
+  const [showMap, setShowMap] = useState(true)
   const move = (from: number, to: number) => {
     if (from < 0 || to < 0 || to >= legs.length || from === to) return
     const ordered = [...legs]
@@ -42,9 +47,11 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, add, edit, remo
     reorder(ordered)
   }
   const hasMapData = legs.some(leg => leg.tracks.length || [leg.origin, ...leg.waypoints, leg.destination].some(point => point.coords))
+  const recorded = (field: 'distance' | 'duration' | 'stops') =>
+    legs.some(leg => leg[field] !== undefined) ? sum(legs, field) : undefined
   return <>
     <PageTitle title={trip.name} detail={trip.destination} actions={<>
-      <button className="button secondary" onClick={edit}><Pencil size={17} /> Editar</button>
+      <button className="button secondary" onClick={edit}><Pencil size={17} /> Editar viagem</button>
       <button className="button secondary danger-text" onClick={remove}><Trash2 size={17} /> Eliminar</button>
       <button className="button primary" onClick={add}><Plus size={18} /> Adicionar trajeto</button>
     </>} />
@@ -54,10 +61,12 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, add, edit, remo
       <div className="facts">
         <div><CalendarDays size={17} /><span>Início</span><strong>{formatDate(trip.start)}</strong></div>
         <div><CalendarDays size={17} /><span>Fim</span><strong>{formatDate(trip.end)}</strong></div>
-        <div><RouteIcon size={17} /><span>Distância total</span><strong>{km(sum(legs, 'distance'))}</strong></div>
-        <div><Clock3 size={17} /><span>Tempo total de viagem</span><strong>{duration(sum(legs, 'duration'))}</strong></div>
-        <div><Clock3 size={17} /><span>Tempo para paragens</span><strong>{duration(sum(legs, 'stops'))}</strong></div>
+        <div><RouteIcon size={17} /><span>Distância registada</span><strong>{km(recorded('distance'))}</strong></div>
+        <div><Clock3 size={17} /><span>Duração registada</span><strong>{duration(recorded('duration'))}</strong></div>
+        <div><Clock3 size={17} /><span>Tempo para paragens</span><strong>{duration(recorded('stops'))}</strong></div>
       </div>
+      {legs.some(leg => leg.distance === undefined || leg.duration === undefined) &&
+        <p className="form-hint">Há trajetos sem distância ou duração. Usa «Editar trajeto» na etapa para preencher os valores.</p>}
       {trip.description && <section><h2>Descrição</h2><p>{trip.description}</p></section>}
       {trip.notes && <section><h2>Notas gerais</h2><p>{trip.notes}</p></section>}
     </section>
@@ -77,6 +86,8 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, add, edit, remo
         <div className="stage-main"><button className="text-button route-name" onClick={() => actions.view(leg)}>{leg.name}</button>
           <p>{leg.stage || 'Sem dia ou etapa'} · {km(leg.distance)} · {duration(leg.duration)}</p></div>
         <div className="stage-actions">
+          <button className="icon-button" type="button" title="Editar trajeto" aria-label={`Editar trajeto ${leg.name}`}
+            onClick={() => actions.edit(leg)}><Pencil size={17} /></button>
           <button className="icon-button" type="button" aria-label={`Subir ${leg.name}`} disabled={index === 0} onClick={() => move(index, index - 1)}><ChevronUp size={17} /></button>
           <button className="icon-button" type="button" aria-label={`Descer ${leg.name}`} disabled={index === legs.length - 1} onClick={() => move(index, index + 1)}><ChevronDown size={17} /></button>
           <OpenGoogle route={leg} actions={actions} />

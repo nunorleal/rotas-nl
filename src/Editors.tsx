@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ChevronDown, ChevronUp, ExternalLink, Link2, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { interpretLink, compute, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { googleLink, isShortLink } from './links.ts'
-import { categoryIcons, coordinates, duration, km, modes, newPoint, pointValue, statuses, today, type Category, type CategoryIcon, type Mode, type Point, type Route, type Status, type Trip } from './model.ts'
+import { categoryIcons, coordinates, duration, km, modes, newPoint, openUrl, pointValue, statuses, today, travelSummary, type Category, type CategoryIcon, type Mode, type Point, type Route, type Status, type Trip } from './model.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { Field, Modal, PhotoField, categoryGlyphs, categoryIconLabels } from './ui.tsx'
 
@@ -48,6 +48,8 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
 }) {
   const [route, setRoute] = useState(initial)
   const [expandedLink, setExpandedLink] = useState('')
+  const [summary, setSummary] = useState('')
+  const [summaryFeedback, setSummaryFeedback] = useState('')
   const [feedback, setFeedback] = useState('')
   const [showPreview, setShowPreview] = useState(false)
   const [computed, setComputed] = useState<{ key: string; value: Computed }>()
@@ -90,11 +92,14 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
       setFeedback('Este link não indica os pontos num formato legível. Podes preenchê-los abaixo.')
       return
     }
+    const importPoint = (label: string, coords: Point['coords'], saved?: Point) =>
+      saved?.label === label ? { ...saved, coords: saved.coords ?? coords } : newPoint(label, coords)
     setRoute(current => ({
       ...current,
-      origin: points.origin ? newPoint(points.origin, points.coordinates?.[0]) : current.origin,
-      destination: points.destination ? newPoint(points.destination, points.coordinates?.at(-1)) : current.destination,
-      waypoints: points.waypoints.map((point, index) => newPoint(point, points.coordinates?.[index + 1])),
+      origin: points.origin ? importPoint(points.origin, points.coordinates?.[0], current.origin) : current.origin,
+      destination: points.destination ? importPoint(points.destination, points.coordinates?.at(-1), current.destination) : current.destination,
+      waypoints: points.waypoints.map((point, index) =>
+        importPoint(point, points.coordinates?.[index + 1], current.waypoints[index])),
     }))
     const plotted = points.coordinates?.filter(Boolean).length
     setFeedback(plotted ? `${plotted} pontos com coordenadas. Confirma os pontos antes de guardar.`
@@ -150,6 +155,34 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
         </select></Field>
         <Field label="Estado"><select value={route.status} onChange={event => set('status', event.target.value as Status)}>
           {statuses.map(status => <option key={status}>{status}</option>)}</select></Field>
+        <div className="edit-section form-grid full">
+          <div className="section-line full"><h3>Distância e tempo</h3>
+            {openUrl(route) && <a className="button secondary small" href={openUrl(route)}
+              target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Ver no Google Maps</a>}
+          </div>
+          <Field label="Distância total (km)"><input type="number" min="0" step="any" value={route.distance ?? ''}
+            onChange={event => set('distance', numeric(event.target.value))} /></Field>
+          <Field label="Duração estimada (min)"><input type="number" min="0" step="any" value={route.duration ?? ''}
+            onChange={event => set('duration', numeric(event.target.value))} /></Field>
+          <div className="link-box full">
+            <Field label="Resumo de uma rota no Google Maps">
+              <input value={summary} maxLength={300} placeholder="Ex. 4 h 22 min (215 km)" onChange={event => {
+                setSummary(event.target.value)
+                setSummaryFeedback('')
+              }} />
+            </Field>
+            <button type="button" className="button secondary" disabled={!summary.trim()} onClick={() => {
+              const metrics = travelSummary(summary)
+              if (!metrics) {
+                setSummaryFeedback('Cola um único resumo com os quilómetros e o tempo, ou preenche os valores acima.')
+                return
+              }
+              setRoute(current => ({ ...current, ...metrics }))
+              setSummaryFeedback(`Valores preenchidos · ${km(metrics.distance)} · ${duration(metrics.duration)}.`)
+            }}>Usar valores</button>
+            {summaryFeedback && <p className="form-hint" role="status">{summaryFeedback}</p>}
+          </div>
+        </div>
         <div className="full edit-section">
           <div className="section-line"><h3>Percurso</h3>
             <button type="button" className="button secondary small" onClick={() => set('waypoints', [...route.waypoints, newPoint()])}><Plus size={16} /> Ponto de passagem</button>
@@ -193,10 +226,6 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
           {showPreview && <MapPanel routes={[route]} calculated={result} enabled={mapsEnabled} fullscreen={false} />}
           {route.tracks.length > 0 && <p className="form-hint">Traçado importado de um ficheiro. Os pontos podem ser editados separadamente.</p>}
         </div>
-        <Field label="Distância total (km)"><input type="number" min="0" step="any" value={route.distance ?? ''}
-          onChange={event => set('distance', numeric(event.target.value))} /></Field>
-        <Field label="Duração estimada (min)"><input type="number" min="0" step="any" value={route.duration ?? ''}
-          onChange={event => set('duration', numeric(event.target.value))} /></Field>
         <Field label="Tempo para paragens (min)"><input type="number" min="0" step="any" value={route.stops ?? ''}
           onChange={event => set('stops', numeric(event.target.value))} /></Field>
         <Field label="Data prevista"><input type="date" value={route.planned} onChange={event => set('planned', event.target.value)} /></Field>

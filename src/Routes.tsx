@@ -182,6 +182,11 @@ export function RouteDetail({ route, category, trip, actions, token, mapsEnabled
     <div className="detail-layout">
       <section className="detail-map">
         <MapPanel routes={routes} calculated={result} located={activeLocation} enabled={mapsEnabled} />
+        {!result && !activeLocation && !points.some(point => point.coords) && !route.tracks.some(track => track.length > 1) &&
+          <div className="map-calculate">
+            <button className="button secondary" onClick={() => actions.edit(route)}><MapPin size={17} /> Preencher pré-visualização</button>
+            <p className="form-hint">Importa as coordenadas do endereço completo ou introduz as coordenadas dos pontos.</p>
+          </div>}
         {mapsEnabled && hasServerFunctions && <div className="map-calculate">
           <button className="button secondary" disabled={pending || !pointValue(route.origin) || !pointValue(route.destination)}
             onClick={async () => {
