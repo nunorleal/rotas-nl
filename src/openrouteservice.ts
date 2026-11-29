@@ -1,4 +1,4 @@
-import { openRouteFingerprint, openRoutePathLimit, type Coords, type OpenRouteEstimate, type Route } from './model.ts'
+import { currentOpenRoute, openRouteFingerprint, openRoutePathLimit, type Coords, type OpenRouteEstimate, type Route } from './model.ts'
 
 const keyStorage = 'rotas-nl-openrouteservice-key'
 export const heiGitAccount = 'https://account.heigit.org/'
@@ -18,6 +18,11 @@ export function saveOpenRouteKey(value: string) {
   if (key && !validOpenRouteKey(key)) throw new Error('A chave contém caracteres inválidos.')
   if (key) localStorage.setItem(keyStorage, key)
   else localStorage.removeItem(keyStorage)
+}
+export function needsRoadCalculation(route: Route) {
+  return !!profiles[route.mode] && route.waypoints.length <= 48 &&
+    !currentOpenRoute(route) && !route.tracks.some(track => track.length > 1) &&
+    [route.origin, ...route.waypoints, route.destination].every(point => point.coords)
 }
 
 const finitePositive = (value: unknown): value is number =>

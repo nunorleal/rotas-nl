@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ChevronDown, ChevronUp, ExternalLink, Link2, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { interpretLink, canResolveShortLinks, compute, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { googleLink, isShortLink } from './links.ts'
-import { categoryIcons, clearStaleOpenRoute, coordinates, currentOpenRoute, duration, km, modes, newPoint, openRouteFingerprint, openUrl, pointValue, statuses, today, travelSummary, type Category, type CategoryIcon, type Mode, type Point, type Route, type Status, type Trip } from './model.ts'
-import { calculateOpenRoute, openRouteKey } from './openrouteservice.ts'
+import { categoryIcons, clearStaleOpenRoute, coordinates, currentOpenRoute, duration, km, modes, newPoint, openUrl, pointValue, statuses, today, travelSummary, withOpenRoute, type Category, type CategoryIcon, type Mode, type Point, type Route, type Status, type Trip } from './model.ts'
+import { calculateOpenRoute, needsRoadCalculation, openRouteKey } from './openrouteservice.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { Field, Modal, PhotoField, categoryGlyphs, categoryIconLabels } from './ui.tsx'
 
@@ -85,22 +85,7 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
   }
   async function applyOpenRoute(draft: Route, key: string) {
     const estimate = await calculateOpenRoute(draft, key)
-    setRoute(current => {
-      if (openRouteFingerprint(current) !== estimate.fingerprint) return current
-      const valid = clearStaleOpenRoute(current)
-      const useLeg = (point: Point, index: number): Point => ({
-        ...point,
-        km: point.km ?? estimate.legs[index].distance,
-        min: point.min ?? estimate.legs[index].duration,
-      })
-      return {
-        ...valid, openRoute: estimate,
-        distance: valid.distance ?? estimate.distance,
-        duration: valid.duration ?? estimate.duration,
-        origin: useLeg(valid.origin, 0),
-        waypoints: valid.waypoints.map((point, index) => useLeg(point, index + 1)),
-      }
-    })
+    setRoute(current => withOpenRoute(current, estimate))
     setShowPreview(true)
   }
   const fromLink = (input: string, expanded: boolean) => void run('link', async () => {
@@ -135,9 +120,7 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
       : 'Confirma os pontos identificados antes de guardar. O traçado precisa de coordenadas.')
     setShowPreview(true)
     const key = openRouteKey()
-    if (key && draft.mode !== 'transit' && !currentOpenRoute(draft) &&
-        (draft.distance === undefined || draft.duration === undefined) &&
-        [draft.origin, ...draft.waypoints, draft.destination].every(point => point.coords)) {
+    if (key && needsRoadCalculation(draft)) {
       await applyOpenRoute(draft, key)
     }
   })

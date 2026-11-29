@@ -10,10 +10,10 @@ import { Statistics } from './Statistics.tsx'
 import { TripDetail, TripLibrary } from './Trips.tsx'
 import { AppVersion, ConfirmDeletion, Empty, PageTitle } from './ui.tsx'
 import { cloud, useLibrary } from './useLibrary.ts'
-import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today,
+import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today, withOpenRoute,
   type Category, type Route, type Settings, type Trip } from './model.ts'
 import { download, exportCsv, exportRoute, importGeo, readBackup } from './transfer.ts'
-import { openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
+import { calculateOpenRoute, openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
 
 const navigation = [
   { key: 'inicio', label: 'Início', icon: House },
@@ -175,6 +175,14 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       })()
     },
     opened: route => void persist('', storage.touchRoute(route.id)),
+    calculate: async routes => {
+      const key = openRouteKey()
+      if (!key) throw new Error('Guarda a chave do openrouteservice nas Definições.')
+      for (const route of routes) {
+        const estimate = await calculateOpenRoute(route, key)
+        await storage.saveChecked({ kind: 'routes', value: withOpenRoute(route, estimate) }, route.updatedAt)
+      }
+    },
     export: (route, ext) => {
       try { download(route.name + '.' + ext, exportRoute(route, ext), ext === 'gpx' ? 'application/gpx+xml' : 'application/vnd.google-earth.kml+xml') }
       catch (error) { notify((error as Error).message, true) }
@@ -270,7 +278,8 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
         <select id="map-route" value={selected?.id ?? ''} onChange={event => setMapSelected(event.target.value)}>
           <option value="">Todos os trajetos</option>{routes.map(route => <option key={route.id} value={route.id}>{route.name}</option>)}
         </select>{selected && <OpenGoogle route={selected} actions={routeActions} />}</div>
-      <div className="overview-map"><MapPanel routes={mapRoutes} enabled={mapsEnabled} /></div>
+      <div className="overview-map"><MapPanel key={selected?.id ?? ''} routes={mapRoutes} enabled={mapsEnabled}
+        onCalculate={selected ? routeActions.calculate : undefined} /></div>
     </>
   } else content = <SettingsPage settings={settings} onSettings={setSettings} session={session} cachedAccount={!!account}
     closeCachedLibrary={closeCachedLibrary} library={storage} categories={categories} accessLinkError={accessLinkError}

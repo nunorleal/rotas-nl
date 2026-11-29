@@ -126,6 +126,22 @@ export function clearStaleOpenRoute(route: Route): Route {
     duration: route.duration === estimate.duration ? undefined : route.duration,
   }
 }
+export function withOpenRoute(route: Route, estimate: OpenRouteEstimate): Route {
+  if (openRouteFingerprint(route) !== estimate.fingerprint) return route
+  const valid = clearStaleOpenRoute(route)
+  const useLeg = (point: Point, index: number): Point => ({
+    ...point,
+    km: point.km ?? estimate.legs[index].distance,
+    min: point.min ?? estimate.legs[index].duration,
+  })
+  return {
+    ...valid, openRoute: estimate,
+    distance: valid.distance ?? estimate.distance,
+    duration: valid.duration ?? estimate.duration,
+    origin: useLeg(valid.origin, 0),
+    waypoints: valid.waypoints.map((point, index) => useLeg(point, index + 1)),
+  }
+}
 export function recoverLinkCoordinates(route: Route): Route {
   const points = [route.origin, ...route.waypoints, route.destination]
   if (points.every(point => point.coords) || route.tracks.length) return route

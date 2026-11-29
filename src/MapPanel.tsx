@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { LocateFixed, MapPin, Maximize, Minimize, Minus, Plus } from 'lucide-react'
+import { LocateFixed, MapPin, Maximize, Minimize, Minus, Plus, Route as RouteIcon } from 'lucide-react'
 import { browserKey, loadMaps, type Computed } from './google.ts'
 import { currentOpenRoute, type Coords, type Route } from './model.ts'
+import { needsRoadCalculation, openRouteKey } from './openrouteservice.ts'
 
 export const mapColors = ['#0b9d83', '#5177d7', '#9b5bca', '#b96d18', '#ce5572', '#38862e']
 type Pin = Coords & { label: string; color: string; text: string }
@@ -227,9 +228,10 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview }: {
   </>
 }
 
-export function MapPanel({ routes, calculated, located, enabled, fullscreen = true, preview }: {
+export function MapPanel({ routes, calculated, located, enabled, fullscreen = true, preview, onCalculate }: {
   routes: Route[]; calculated?: Computed; located?: Coords & { label: string }; enabled: boolean; fullscreen?: boolean
   preview?: { label: string; open: () => void }
+  onCalculate?: (routes: Route[]) => Promise<void>
 }) {
   const data = useMemo(() => {
     const data = getData(routes, calculated)
@@ -250,11 +252,14 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
   const [satellite, setSatellite] = useState(false)
   const [camera, setCamera] = useState(fittedCamera)
   const [expanded, setExpanded] = useState(false)
+  const [routing, setRouting] = useState(false)
+  const [routingError, setRoutingError] = useState('')
   const load = !preview && !!browserKey && enabled && online
   const googleVisible = load && ready && !error
   const streetTiles = enabled && online && !googleVisible && offline.points.length > 0
   const showsOpenRoute = (!googleVisible || !calculated?.path.length || routes.length > 1) &&
     routes.some(route => currentOpenRoute(route))
+  const missingRoads = onCalculate && online && !calculated?.path.length ? routes.filter(needsRoadCalculation) : []
   useEffect(() => {
     const connection = () => setOnline(navigator.onLine)
     window.addEventListener('online', connection)
@@ -337,8 +342,9 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
     <div ref={ref} className={`google-map ${googleVisible ? '' : 'map-hidden'}`} aria-label="Mapa Google interativo" />
     {!googleVisible && <OfflineMap data={offline} camera={camera} setCamera={setCamera} tilesEnabled={streetTiles} preview={!!preview} />}
     {!preview && <div className="map-context">
-      {googleVisible ? 'Mapa Google' : offline.points.length ? showsOpenRoute ? 'Traçado calculado' : 'Traçado esquemático' :
-        error || (load ? 'A carregar o mapa…' : 'Sem mapa online')}
+      {googleVisible ? 'Mapa Google' : offline.lines.some(line => line.schematic) ? 'Traçado esquemático' :
+        showsOpenRoute ? 'Traçado calculado' : offline.lines.length ? 'Traçado guardado' : offline.points.length ? 'Pontos guardados' :
+          error || (load ? 'A carregar o mapa…' : 'Sem mapa online')}
       {!googleVisible && offline.points.length > 0 && error && <small>{error}</small>}
     </div>}
     {!googleVisible && !offline.points.length && !load && <div className="map-blank">Os pontos com coordenadas próprias aparecem aqui.</div>}
@@ -350,6 +356,17 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
         {showsOpenRoute && 'Map data '}© OpenStreetMap contributors
       </a>
+    </div>}
+    {!!(missingRoads.length || routing || routingError) && <div className="map-road-action">
+      {(missingRoads.length > 0 || routing) && (openRouteKey() ?
+        <button type="button" className="button secondary small" disabled={routing} onClick={async () => {
+          setRouting(true); setRoutingError('')
+          try { await onCalculate?.(missingRoads) }
+          catch (error) { setRoutingError(error instanceof Error ? error.message : 'Não foi possível calcular o percurso.') }
+          finally { setRouting(false) }
+        }}><RouteIcon size={16} />{routing ? 'A calcular…' : 'Calcular por estrada'}</button> :
+        <a className="button secondary small" href="#definicoes">Configurar openrouteservice</a>)}
+      {routingError && <p className="error" role="alert">{routingError}</p>}
     </div>}
     {!preview && <div className="map-tools">
       {googleVisible && <button type="button" className="button secondary" aria-pressed={satellite}

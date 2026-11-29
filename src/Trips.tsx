@@ -79,7 +79,7 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, add, edit, remo
       <div className="section-line"><h2>Trajetos e etapas</h2>{hasMapData && <button className="button secondary" onClick={() => setShowMap(!showMap)}>
         <MapPin size={17} />{showMap ? 'Ocultar mapa geral' : 'Ver mapa geral'}
       </button>}</div>
-      {showMap && hasMapData && <MapPanel routes={legs} enabled={mapsEnabled} />}
+      {showMap && hasMapData && <MapPanel routes={legs} enabled={mapsEnabled} onCalculate={actions.calculate} />}
       {legs.length ? <ol className="panel stages-list">{legs.map((leg, index) => <li key={leg.id}
         className={dropAt === leg.id && dragging !== leg.id ? 'drop-target' : ''}
         onDragOver={event => { if (dragging) { event.preventDefault(); setDropAt(leg.id) } }}
