@@ -92,7 +92,7 @@ export function RouteCards({ routes, categories, layout, actions, mapsEnabled }:
     const ownMap = layout === 'cards' && !route.cover &&
       (route.tracks.some(track => track.length > 1) || [route.origin, ...route.waypoints, route.destination].some(point => point.coords))
     return <article key={route.id} className="route-card">
-      {ownMap ? <MapPanel routes={[route]} enabled={mapsEnabled} baseMap
+      {ownMap ? <MapPanel routes={[route]} enabled={mapsEnabled}
         preview={{ label: `Ver ${route.name}`, open: () => actions.view(route) }} /> :
         <button className="cover-button" aria-label={`Ver ${route.name}`} onClick={() => actions.view(route)}>
           <Cover src={route.cover} />
@@ -222,7 +222,7 @@ export function RouteDetail({ route, category, trip, actions, token, mapsEnabled
     </>} />
     <div className="detail-layout">
       <section className="detail-map">
-        <MapPanel routes={routes} calculated={result} located={activeLocation} enabled={mapsEnabled} baseMap />
+        <MapPanel routes={routes} calculated={result} located={activeLocation} enabled={mapsEnabled} />
         {!result && !activeLocation && !points.some(point => point.coords) && !route.tracks.some(track => track.length > 1) &&
           <div className="map-calculate">
             <button className="button secondary" onClick={() => actions.edit(route)}><MapPin size={17} /> Preencher pré-visualização</button>

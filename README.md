@@ -76,7 +76,7 @@ No Safari do iPhone ou iPad, usa **Partilhar → Adicionar ao ecrã principal**.
 - Nos detalhes de um trajeto, exporta GPX ou KML com coordenadas próprias. Na lista, exporta os resultados filtrados em CSV.
 - O restauro de JSON junta os registos da cópia à biblioteca. Os identificadores existentes são substituídos após confirmação.
 - Em **Definições**, podes incluir a chave do openrouteservice na exportação JSON para a restaurar noutro dispositivo. O ficheiro com a chave deve ficar num local privado. Ao restaurar, a aplicação pede confirmação antes de guardar a chave no navegador.
-- Os cartões de trajetos com coordenadas mostram o mapa do OpenStreetMap por baixo do traçado quando há ligação. Nos detalhes, a app usa o OpenStreetMap quando a integração Google está indisponível. Sem ligação, o traçado guardado continua visível.
+- Os cartões, os detalhes, os mapas das viagens e a pré-visualização do editor mostram o mapa de fundo por baixo do percurso quando há ligação. Os mapas interativos usam Google Maps quando está configurado e OpenStreetMap nas restantes instalações. Sem ligação, o traçado guardado continua visível.
 - Nos gráficos, a data de cada trajeto é a de realização, a prevista ou, na falta destas, a de criação. Seleciona uma barra para ver o valor.
 - As rotas podem ser arrastadas na lista de etapas em computador. Os botões **Subir** e **Descer** também permitem reordenar por toque e teclado.
 

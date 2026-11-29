@@ -158,7 +158,7 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
         <button className="button secondary" onClick={addCategory}><Plus size={17} /> Nova categoria</button>
       </SettingsSection>
 
-      <SettingsSection title="Mapas online" icon={<KeyRound size={19} />} text="Os cartões usam OpenStreetMap. Nos detalhes do trajeto, a app usa Google Maps quando está configurado.">
+      <SettingsSection title="Mapas online" icon={<KeyRound size={19} />} text="Os percursos aparecem sobre o OpenStreetMap. Nos mapas interativos, a app usa Google Maps quando está configurado.">
         <label className="setting-check"><input type="checkbox" checked={settings.mapsEnabled} onChange={event => onSettings({ mapsEnabled: event.target.checked })} /> Ativar mapas online</label>
         <p className="form-hint">Chave do mapa · {browserKey ? 'configurada nesta instalação' : 'por configurar'}.</p>
         <p className="form-hint">{hasServerFunctions

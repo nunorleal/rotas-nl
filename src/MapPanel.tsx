@@ -49,12 +49,11 @@ function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled, preview }: {
     return () => observer.disconnect()
   }, [])
   useEffect(() => {
-    if (!preview) return
     const observer = new IntersectionObserver(([entry]) => { setVisible(entry.isIntersecting) })
     observer.observe(ref.current!)
     return () => observer.disconnect()
-  }, [preview])
-  const showTiles = tilesEnabled && (!preview || visible)
+  }, [])
+  const showTiles = tilesEnabled && visible
   const { width, height } = size
   const bounds = useMemo(() => {
     if (!data.points.length) return
@@ -170,9 +169,9 @@ function OfflineMap({ data, zoom, offset, setOffset, tilesEnabled, preview }: {
   </>
 }
 
-export function MapPanel({ routes, calculated, located, enabled, fullscreen = true, preview, baseMap = false }: {
+export function MapPanel({ routes, calculated, located, enabled, fullscreen = true, preview }: {
   routes: Route[]; calculated?: Computed; located?: Coords & { label: string }; enabled: boolean; fullscreen?: boolean
-  preview?: { label: string; open: () => void }; baseMap?: boolean
+  preview?: { label: string; open: () => void }
 }) {
   const data = useMemo(() => {
     const data = getData(routes, calculated)
@@ -196,7 +195,7 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
   const [expanded, setExpanded] = useState(false)
   const load = !preview && !!browserKey && enabled && online
   const googleVisible = load && ready && !error
-  const streetTiles = baseMap && enabled && online && !googleVisible && offline.points.length > 0
+  const streetTiles = enabled && online && !googleVisible && offline.points.length > 0
   const showsOpenRoute = (!googleVisible || !calculated?.path.length || routes.length > 1) &&
     routes.some(route => currentOpenRoute(route))
   useEffect(() => {
