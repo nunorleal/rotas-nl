@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { CalendarDays, ChevronDown, ChevronUp, Clock3, GripVertical, Luggage, MapPin, Pencil, Plus, Route as RouteIcon, Trash2 } from 'lucide-react'
+import { CalendarDays, ChevronDown, ChevronUp, Clock3, FolderOpen, GripVertical, Luggage, MapPin, Pencil, Plus, Route as RouteIcon, Trash2 } from 'lucide-react'
 import { MapPanel, mapColors } from './MapPanel.tsx'
 import { OpenGoogle, type RouteActions } from './Routes.tsx'
-import { duration, formatDate, km, sum, tripRoutes, type Route, type Trip } from './model.ts'
-import { Cover, Empty, PageTitle, StatusTag } from './ui.tsx'
+import { duration, formatDate, km, pointName, sum, tripRoutes, type Route, type Trip } from './model.ts'
+import { Cover, Empty, Field, Modal, PageTitle, StatusTag } from './ui.tsx'
 
 export function TripLibrary({ trips, routes, add, view, edit, remove }: {
   trips: Trip[]; routes: Route[]; add: () => void; view: (trip: Trip) => void; edit: (trip: Trip) => void; remove: (trip: Trip) => void
@@ -36,14 +36,56 @@ export function TripLibrary({ trips, routes, add, view, edit, remove }: {
   </>
 }
 
-export function TripDetail({ trip, routes, actions, mapsEnabled, add, edit, remove, reorder }: {
+function AddSavedRoute({ available, add, close }: {
+  available: Route[]; add: (route: Route) => Promise<void>; close: () => void
+}) {
+  const [id, setId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const route = available.find(item => item.id === id)
+  const cancel = () => { if (!busy) close() }
+  return <Modal title="Adicionar trajeto guardado" close={cancel}>
+    <form className="form-shell" onSubmit={async event => {
+      event.preventDefault()
+      if (!route || busy) return
+      setError('')
+      setBusy(true)
+      try { await add(route); close() }
+      catch (error) {
+        setError(error instanceof Error ? error.message : 'Não foi possível adicionar o trajeto.')
+        setBusy(false)
+      }
+    }}>
+      <div className="modal-body">
+        {available.length ? <Field label="Trajeto" hint={route?.tripId ? 'Será adicionada uma cópia. O trajeto original fica na outra viagem.' : undefined}>
+          <select value={route?.id ?? ''} onChange={event => { setId(event.target.value); setError('') }} disabled={busy} required>
+            <option value="" disabled>Escolhe um trajeto</option>
+            {available.map(item => {
+              const endpoints = [pointName(item.origin), pointName(item.destination)].filter(Boolean).join(' → ')
+              return <option key={item.id} value={item.id}>{item.name}{endpoints && ` · ${endpoints}`}</option>
+            })}
+          </select>
+        </Field> : <p className="form-hint">Não há trajetos guardados disponíveis para adicionar a esta viagem.</p>}
+      </div>
+      <div className="modal-foot">
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="button secondary" type="button" onClick={cancel} disabled={busy}>Cancelar</button>
+        <button className="button primary" disabled={!route || busy}>{busy ? 'A adicionar…' : 'Adicionar à viagem'}</button>
+      </div>
+    </form>
+  </Modal>
+}
+
+export function TripDetail({ trip, routes, actions, mapsEnabled, add, addExisting, edit, remove, reorder }: {
   trip: Trip; routes: Route[]; actions: RouteActions; mapsEnabled: boolean; add: () => void
+  addExisting: (route: Route) => Promise<void>
   edit: () => void; remove: () => void; reorder: (routes: Route[]) => void
 }) {
   const legs = useMemo(() => tripRoutes(routes, trip.id), [routes, trip.id])
   const [dragging, setDragging] = useState('')
   const [dropAt, setDropAt] = useState('')
   const [showMap, setShowMap] = useState(true)
+  const [showSavedRoutes, setShowSavedRoutes] = useState(false)
   const move = (from: number, to: number) => {
     if (from < 0 || to < 0 || to >= legs.length || from === to) return
     const ordered = [...legs]
@@ -58,7 +100,7 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, add, edit, remo
     <PageTitle title={trip.name} detail={trip.destination} actions={<>
       <button className="button secondary" onClick={edit}><Pencil size={17} /> Editar viagem</button>
       <button className="button secondary danger-text" onClick={remove}><Trash2 size={17} /> Eliminar</button>
-      <button className="button primary" onClick={add}><Plus size={18} /> Adicionar trajeto</button>
+      <button className="button primary" onClick={add}><Plus size={18} /> Novo trajeto</button>
     </>} />
     <section className="panel details-panel">
       {trip.cover && <div className="trip-detail-cover"><Cover src={trip.cover} kind="trip" /></div>}
@@ -76,9 +118,12 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, add, edit, remo
       {trip.notes && <section><h2>Notas gerais</h2><p>{trip.notes}</p></section>}
     </section>
     <section className="trip-stages">
-      <div className="section-line"><h2>Trajetos e etapas</h2>{hasMapData && <button className="button secondary" onClick={() => setShowMap(!showMap)}>
-        <MapPin size={17} />{showMap ? 'Ocultar mapa geral' : 'Ver mapa geral'}
-      </button>}</div>
+      <div className="section-line"><h2>Trajetos e etapas</h2><div className="actions">
+        <button className="button secondary" onClick={() => setShowSavedRoutes(true)}><FolderOpen size={17} /> Adicionar trajeto guardado</button>
+        {hasMapData && <button className="button secondary" onClick={() => setShowMap(!showMap)}>
+          <MapPin size={17} />{showMap ? 'Ocultar mapa geral' : 'Ver mapa geral'}
+        </button>}
+      </div></div>
       {showMap && hasMapData && <MapPanel routes={legs} enabled={mapsEnabled} onCalculate={actions.calculate} />}
       {legs.length ? <ol className="panel stages-list">{legs.map((leg, index) => <li key={leg.id}
         className={dropAt === leg.id && dragging !== leg.id ? 'drop-target' : ''}
@@ -98,7 +143,9 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, add, edit, remo
           <OpenGoogle route={leg} actions={actions} />
         </div>
       </li>)}</ol> : <div className="panel"><Empty title="Esta viagem ainda não tem trajetos"
-        text="Cria um trajeto aqui ou associa um que já tenhas na biblioteca." action="Adicionar trajeto" onAction={add} /></div>}
+        text="Cria um trajeto ou escolhe um da biblioteca." /></div>}
     </section>
+    {showSavedRoutes && <AddSavedRoute available={routes.filter(route => route.tripId !== trip.id).sort((a, b) => a.name.localeCompare(b.name, 'pt-PT'))}
+      add={addExisting} close={() => setShowSavedRoutes(false)} />}
   </>
 }

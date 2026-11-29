@@ -270,6 +270,7 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .map-select label { font-weight: 650; }
 .overview-map .map-frame:not(.map-expanded) { height: min(66vh,690px); min-height: 340px; }
 .trip-detail-cover .cover { height: clamp(140px,28vw,240px); border-radius: 11px; }
+.trip-stages > .section-line, .trip-stages > .section-line .actions { flex-wrap: wrap; }
 .trip-stages .map-frame:not(.map-expanded) { margin-bottom: 12px; }
 .stages-list { list-style: none; margin: 0; padding: 6px 12px; }
 .stages-list li { display: flex; align-items: center; gap: 9px; padding: 9px 0; }

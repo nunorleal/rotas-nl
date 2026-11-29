@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
-import { currentOpenRoute, defaultCategories, kinds, recoverLinkCoordinates, withOpenRoute, type OpenRouteEstimate, type Route } from './model.ts'
+import { currentOpenRoute, defaultCategories, duplicateRoute, kinds, recoverLinkCoordinates, withOpenRoute, type OpenRouteEstimate, type Route } from './model.ts'
 import { type Change, type CloudRow, type State, entryKey, libraryFrom, readState, receiveCloud, saveChanges, updateState } from './storage.ts'
 
 const url = import.meta.env.VITE_SUPABASE_URL
@@ -141,6 +141,28 @@ export function useLibrary(account?: string, authenticated = false) {
     })
     void sync()
   }
+  const addRouteToTrip = async (id: string, tripId: string, previousTripId: string) => {
+    await update(state => {
+      const trip = state[entryKey('trips', tripId)]?.value
+      const entry = state[entryKey('routes', id)]?.value
+      if (!trip || trip.deleted || !entry || entry.deleted) throw new Error('A viagem ou o trajeto já não está disponível.')
+      const route = entry as unknown as Route
+      if (route.tripId === tripId) return
+      if (route.tripId !== previousTripId) throw new Error('A viagem deste trajeto mudou. Volta a escolher o trajeto.')
+      let position = Date.now()
+      for (const { kind, value } of Object.values(state)) {
+        if (kind === 'routes' && !value.deleted && value.tripId === tripId && typeof value.position === 'number') {
+          position = Math.max(position, value.position + 1)
+        }
+      }
+      const source = route.tripId
+        ? { ...duplicateRoute(route), name: route.name, status: route.status, completed: route.completed }
+        : route
+      const value: Route = { ...source, tripId, stage: '', position }
+      saveChanges(state, [{ kind: 'routes', value }], !!account)
+    })
+    void sync()
+  }
   const saveRoadEstimate = async (id: string, estimate: OpenRouteEstimate) => {
     let saved = false
     await update(state => {
@@ -195,7 +217,7 @@ export function useLibrary(account?: string, authenticated = false) {
     return count
   }
   return {
-    ready, library: libraryFrom(state), save, saveChecked, patchRoute, saveRoadEstimate, removeGroup,
+    ready, library: libraryFrom(state), save, saveChecked, patchRoute, saveRoadEstimate, addRouteToTrip, removeGroup,
     touchRoute: (id: string) => patchRoute(id, { lastOpened: new Date().toISOString() }), resolve, sync, importDevice, status,
     conflicts: Object.values(state).filter(entry => entry.conflict),
     pending: Object.values(state).filter(entry => entry.mutation && !entry.conflict).length,

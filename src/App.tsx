@@ -258,6 +258,10 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     trips={trips} favorites={page === 'favoritos'} layout={settings.layout} mapsEnabled={mapsEnabled} onLayout={onLayout} actions={routeActions} add={() => addRoute()} onCsv={onCsv} />
   else if (page === 'viagens' && trip) content = <TripDetail key={trip.id} trip={trip} routes={routes} actions={routeActions}
     mapsEnabled={mapsEnabled} add={() => addRoute(trip.id)} edit={() => setEditor({ kind: 'trip', value: trip, editing: true })}
+    addExisting={async route => {
+      await storage.addRouteToTrip(route.id, trip.id, route.tripId)
+      notify('Trajeto adicionado à viagem.')
+    }}
     remove={() => removeTrip(trip)} reorder={ordered => {
       const start = Date.now()
       void persist('Ordem atualizada.', storage.save(...ordered.map((value, index) => ({
