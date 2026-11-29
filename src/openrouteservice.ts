@@ -24,6 +24,20 @@ export function needsRoadCalculation(route: Route) {
     !currentOpenRoute(route) && !route.tracks.some(track => track.length > 1) &&
     [route.origin, ...route.waypoints, route.destination].every(point => point.coords)
 }
+export async function identifyLocality(coords: Coords, key: string) {
+  const params = new URLSearchParams({
+    'point.lat': coords.lat.toFixed(2), 'point.lon': coords.lng.toFixed(2),
+    'boundary.circle.radius': '5', layers: 'locality,localadmin', size: '1',
+  })
+  const response = await fetch('https://api.heigit.org/pelias/v1/reverse?' + params, {
+    headers: { Authorization: key }, credentials: 'omit', referrerPolicy: 'no-referrer',
+    redirect: 'error', signal: AbortSignal.timeout(12000),
+  })
+  if (!response.ok) throw new Error('Não foi possível consultar a localidade.')
+  const { features } = await response.json() as { features?: { properties?: { name?: unknown } }[] }
+  const name = features?.[0]?.properties?.name
+  return typeof name === 'string' ? name.trim().slice(0, 180) : ''
+}
 
 const finitePositive = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0

@@ -104,6 +104,10 @@ export function coordinates(label: string): Coords | undefined {
 export function pointValue(point: Point) {
   return point.coords ? `${point.coords.lat},${point.coords.lng}` : point.label.trim()
 }
+export function pointName(point: Point) {
+  const label = point.label.trim()
+  return coordinates(label) ? '' : label.split(',')[0].trim()
+}
 export function openRouteFingerprint(route: Route) {
   return JSON.stringify([[route.origin, ...route.waypoints, route.destination].map(({ coords }) => coords ? [coords.lat, coords.lng] : null),
     route.mode, route.tolls, route.highways, route.ferries])

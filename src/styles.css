@@ -191,7 +191,7 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .favorite.is-favorite { color: #bd3151; border-color: transparent; background: transparent; }
 .favorite.is-favorite svg { fill: currentColor; }
 .route-endpoints { display: flex; align-items: baseline; gap: 5px; color: var(--muted); font-size: .87rem; overflow-wrap: anywhere; margin: 2px 0 9px; }
-.route-endpoints svg { align-self: center; }
+.route-endpoints svg { flex: none; align-self: flex-start; margin-top: 2px; }
 .route-metrics, .route-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 11px; }
 .route-metrics span, .trip-card-body p { display: flex; align-items: center; gap: 5px; font-size: .82rem; color: var(--secondary); }
 .route-tags { margin-top: 9px; gap: 5px; }
@@ -252,8 +252,9 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .map-context { left: 11px; top: 11px; max-width: min(190px,55%); }
 .map-context small { display: block; }
 .map-attribution { position: absolute; left: 9px; bottom: 29px; max-width: calc(100% - 60px); padding: 2px 5px; border-radius: 5px; background: var(--surface); color: var(--secondary); font-size: .68rem; }
-.map-attribution a:hover { text-decoration: underline; }
-.map-card-preview .map-attribution { bottom: 6px; }
+.map-attribution a:hover, .map-preview-attribution a:hover, .route-collection-credit a:hover { text-decoration: underline; }
+.map-preview-attribution { padding: 3px 9px; border-bottom: 1px solid var(--border); color: var(--secondary); font-size: .65rem; }
+.route-collection-credit { margin-top: 5px; color: var(--secondary); font-size: .68rem; }
 .map-road-action { position: absolute; left: 9px; bottom: 64px; max-width: calc(100% - 65px); }
 .map-road-action > * { background: var(--surface); }
 .map-road-action .error { margin-top: 4px; padding: 4px 6px; border-radius: 5px; }

@@ -338,7 +338,13 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
     if (googleVisible && map.current) map.current.setZoom((map.current.getZoom() ?? 6) + direction)
     else setCamera(current => ({ ...current, zoom: clampZoom(current.zoom * 1.35 ** direction) }))
   }
-  return <div className={`map-frame ${expanded ? 'map-expanded' : ''} ${preview ? 'map-card-preview' : ''}`}>
+  const attribution = (streetTiles || (!preview && showsOpenRoute)) && <div className={preview ? 'map-preview-attribution' : 'map-attribution'}>
+    {!preview && showsOpenRoute && <><a href="https://openrouteservice.org/" target="_blank" rel="noopener noreferrer">© openrouteservice.org by HeiGIT</a>{' · '}</>}
+    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+      {!preview && showsOpenRoute && 'Map data '}© OpenStreetMap contributors
+    </a>
+  </div>
+  return <><div className={`map-frame ${expanded ? 'map-expanded' : ''} ${preview ? 'map-card-preview' : ''}`}>
     <div ref={ref} className={`google-map ${googleVisible ? '' : 'map-hidden'}`} aria-label="Mapa Google interativo" />
     {!googleVisible && <OfflineMap data={offline} camera={camera} setCamera={setCamera} tilesEnabled={streetTiles} preview={!!preview} />}
     {!preview && <div className="map-context">
@@ -351,12 +357,7 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
     {preview && <button type="button" className="map-preview-button" aria-label={preview.label} onClick={preview.open}>
       <span className="map-preview-pin" aria-hidden="true"><MapPin size={14} /></span>
     </button>}
-    {(showsOpenRoute || streetTiles) && <div className="map-attribution">
-      {showsOpenRoute && <><a href="https://openrouteservice.org/" target="_blank" rel="noopener noreferrer">© openrouteservice.org by HeiGIT</a>{' · '}</>}
-      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
-        {showsOpenRoute && 'Map data '}© OpenStreetMap contributors
-      </a>
-    </div>}
+    {!preview && attribution}
     {!!(missingRoads.length || routing || routingError) && <div className="map-road-action">
       {(missingRoads.length > 0 || routing) && (openRouteKey() ?
         <button type="button" className="button secondary small" disabled={routing} onClick={async () => {
@@ -381,5 +382,5 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
       <button type="button" className="icon-button" title="Aproximar" aria-label="Aproximar" onClick={() => changeZoom(1)}><Plus size={18} /></button>
       <button type="button" className="icon-button" title="Afastar" aria-label="Afastar" onClick={() => changeZoom(-1)}><Minus size={18} /></button>
     </div>}
-  </div>
+  </div>{preview && attribution}</>
 }

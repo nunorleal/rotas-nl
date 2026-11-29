@@ -3,7 +3,7 @@ import { CalendarDays, CheckCheck, Clock3, Copy, Ellipsis, ExternalLink, FileDow
 import { browserKey, compute, geocodeAddress, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { pointUrl } from './links.ts'
-import { currentOpenRoute, duration, formatDate, km, modes, normalize, openUrl, pointValue, statuses, type Category, type Coords, type Route, type Settings, type Trip } from './model.ts'
+import { currentOpenRoute, duration, formatDate, km, modes, normalize, openUrl, pointName, pointValue, statuses, type Category, type Coords, type Route, type Settings, type Trip } from './model.ts'
 import { CategoryTag, Cover, Empty, PageTitle, StatusTag } from './ui.tsx'
 
 export type RouteActions = {
@@ -88,7 +88,7 @@ export function LayoutToggle({ layout, onChange }: { layout: Settings['layout'];
 export function RouteCards({ routes, categories, layout, actions, mapsEnabled }: {
   routes: Route[]; categories: Category[]; layout: Settings['layout']; actions: RouteActions; mapsEnabled: boolean
 }) {
-  return <div className={`route-collection collection-${layout}`}>{routes.map(route => {
+  return <><div className={`route-collection collection-${layout}`}>{routes.map(route => {
     const category = categories.find(item => item.id === route.categoryId)
     const ownMap = layout === 'cards' && !route.cover &&
       (route.tracks.some(track => track.length > 1) || [route.origin, ...route.waypoints, route.destination].some(point => point.coords))
@@ -104,7 +104,9 @@ export function RouteCards({ routes, categories, layout, actions, mapsEnabled }:
           <button className={`icon-button favorite ${route.favorite ? 'is-favorite' : ''}`} type="button" aria-pressed={route.favorite}
             aria-label={route.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'} onClick={() => actions.favorite(route)}><Heart size={18} /></button>
         </div>
-        <p className="route-endpoints"><MapPin size={15} />{route.origin.label || 'Partida por indicar'} <span aria-hidden="true">·</span> {route.destination.label || 'Destino por indicar'}</p>
+        <p className="route-endpoints"><MapPin size={16} aria-hidden="true" />
+          <span>{pointName(route.origin) || 'Partida'} · {pointName(route.destination) || 'Destino'}</span>
+        </p>
         <div className="route-metrics">
           <span><RouteIcon size={15} />{km(route.distance)}</span><span><Clock3 size={15} />{duration(route.duration)}</span>
           <span><MapPin size={15} />{route.waypoints.length} {route.waypoints.length === 1 ? 'paragem' : 'passagens'}</span>
@@ -123,6 +125,11 @@ export function RouteCards({ routes, categories, layout, actions, mapsEnabled }:
       </div>
     </article>
   })}</div>
+    {layout === 'cards' && routes.some(route => !route.cover && currentOpenRoute(route)) && <p className="route-collection-credit">
+      <a href="https://openrouteservice.org/" target="_blank" rel="noopener noreferrer">© openrouteservice.org by HeiGIT</a>
+      {' · '}<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">Map data © OpenStreetMap contributors</a>
+    </p>}
+  </>
 }
 
 type Filter = { category: string; trip: string; status: string }

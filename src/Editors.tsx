@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ChevronDown, ChevronUp, ExternalLink, Link2, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { interpretLink, canResolveShortLinks, compute, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { googleLink, isShortLink } from './links.ts'
-import { categoryIcons, clearStaleOpenRoute, coordinates, currentOpenRoute, duration, km, modes, newPoint, openUrl, pointValue, statuses, today, travelSummary, withOpenRoute, type Category, type CategoryIcon, type Mode, type Point, type Route, type Status, type Trip } from './model.ts'
-import { calculateOpenRoute, needsRoadCalculation, openRouteKey } from './openrouteservice.ts'
+import { categoryIcons, clearStaleOpenRoute, coordinates, currentOpenRoute, duration, km, modes, newPoint, openUrl, pointName, pointValue, statuses, today, travelSummary, withOpenRoute, type Category, type CategoryIcon, type Mode, type Point, type Route, type Status, type Trip } from './model.ts'
+import { calculateOpenRoute, identifyLocality, needsRoadCalculation, openRouteKey } from './openrouteservice.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { Field, Modal, PhotoField, categoryGlyphs, categoryIconLabels } from './ui.tsx'
 
@@ -53,6 +53,7 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
   const [summary, setSummary] = useState('')
   const [summaryFeedback, setSummaryFeedback] = useState('')
   const [feedback, setFeedback] = useState('')
+  const [localityFeedback, setLocalityFeedback] = useState('')
   const [showPreview, setShowPreview] = useState(false)
   const [computed, setComputed] = useState<{ key: string; value: Computed }>()
   const { busy, error, run } = useForm()
@@ -132,6 +133,24 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
     setShowPreview(true)
   })
   const points = [route.origin, ...route.waypoints, route.destination]
+  const unnamedEndpoints = (['origin', 'destination'] as const).filter(key => route[key].coords && !pointName(route[key]))
+  const identifyEndpoints = () => void run('localities', async () => {
+    setLocalityFeedback('')
+    const key = openRouteKey()
+    if (!key) throw new Error('Guarda a chave do openrouteservice nas Definições ou escreve os nomes nos campos Partida e Destino.')
+    const results = await Promise.allSettled(unnamedEndpoints.map(endpoint => identifyLocality(route[endpoint].coords!, key)))
+    let count = 0
+    for (const [index, result] of results.entries()) {
+      if (result.status !== 'fulfilled' || !result.value) continue
+      const endpoint = unnamedEndpoints[index]
+      setRoute(current => ({ ...current, [endpoint]: { ...current[endpoint], label: result.value } }))
+      count++
+    }
+    if (!count) throw new Error('Não foi possível identificar as localidades. Podes escrever os nomes manualmente.')
+    setLocalityFeedback(count === unnamedEndpoints.length
+      ? 'Confirma as localidades sugeridas antes de guardar.'
+      : 'Confirma a localidade sugerida e escreve o nome do outro ponto.')
+  })
   function editPoint(index: number, point: Point) {
     if (index === 0) set('origin', point)
     else if (index === points.length - 1) set('destination', point)
@@ -226,6 +245,12 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
           <div className="section-line"><h3>Percurso</h3>
             <button type="button" className="button secondary small" onClick={() => set('waypoints', [...route.waypoints, newPoint()])}><Plus size={16} /> Ponto de passagem</button>
           </div>
+          {!!unnamedEndpoints.length && <div className="actions">
+            <button type="button" className="button secondary small" onClick={identifyEndpoints}>
+              {busy === 'localities' ? 'A identificar…' : 'Identificar partida e destino'}
+            </button>
+          </div>}
+          {localityFeedback && <p className="form-hint" role="status">{localityFeedback}</p>}
           <div className="point-editor">
             {points.map((point, index) => {
               const first = index === 0, last = index === points.length - 1
