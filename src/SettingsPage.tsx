@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import type { Session } from '@supabase/supabase-js'
+import { isAuthApiError, type Session } from '@supabase/supabase-js'
 import { Cloud, CloudOff, Download, FileDown, FileUp, KeyRound, Mail, Monitor, Moon, Pencil, Plus, RefreshCcw, Smartphone, Sun, Tags, Trash2 } from 'lucide-react'
 import { browserKey, canResolveShortLinks, hasServerFunctions } from './google.ts'
 import type { Category, Settings } from './model.ts'
@@ -37,6 +37,7 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
   const [emailSentTo, setEmailSentTo] = useState('')
   const [code, setCode] = useState('')
   const [magicBusy, setMagicBusy] = useState(false)
+  const [accessError, setAccessError] = useState('')
   const [install, setInstall] = useState(installEvent)
   const [fileBusy, setFileBusy] = useState(false)
   const [checking, setChecking] = useState(false)
@@ -59,6 +60,7 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
   async function login(event: FormEvent) {
     event.preventDefault()
     if (!cloud) return
+    setAccessError('')
     setMagicBusy(true)
     try {
       const { error } = await cloud.auth.signInWithOtp({ email: email.trim(),
@@ -66,7 +68,17 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
       if (error) throw error
       setEmailSentTo(email.trim())
       notify('Abre o link de acesso ou usa o código do email, se disponível.')
-    } catch { notify('Não foi possível enviar o email de acesso. Tenta novamente.', true) }
+    } catch (error) {
+      if (isAuthApiError(error) && error.code === 'email_address_not_authorized') {
+        setAccessError('O serviço de email do Supabase aceita endereços da equipa do projeto. Confirma o email que usaste no computador.')
+      } else if (isAuthApiError(error) && error.status === 429) {
+        setAccessError(/email rate limit exceeded/i.test(error.message)
+          ? 'O Supabase atingiu o limite de envio de emails. Verifica se já tens um link recente na caixa de entrada ou tenta mais tarde.'
+          : 'Foram feitos demasiados pedidos seguidos. Verifica se já recebeste um link e aguarda antes de voltar a pedir.')
+      } else {
+        setAccessError('Não foi possível enviar o email de acesso. Confirma o endereço e tenta novamente.')
+      }
+    }
     finally { setMagicBusy(false) }
   }
   async function verifyCode(event: FormEvent) {
@@ -133,10 +145,11 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
         </> : cloud ? <>
           <form className="settings-login" onSubmit={login}>
             <Field label="Email"><input type="email" name="email" autoComplete="email" value={email} required onChange={event => {
-              setEmail(event.target.value); setEmailSentTo(''); setCode('')
+              setEmail(event.target.value); setEmailSentTo(''); setCode(''); setAccessError('')
             }} /></Field>
             <button className="button secondary" disabled={magicBusy}><Mail size={17} />{magicBusy ? 'A processar…' : 'Enviar link de acesso'}</button>
           </form>
+          {accessError && <p className="error" role="alert">{accessError}</p>}
           {emailSentTo && <form className="settings-login" onSubmit={verifyCode}>
             <Field label="Código do email"><input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}" value={code}
               onChange={event => setCode(event.target.value)} required /></Field>
