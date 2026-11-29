@@ -9,6 +9,14 @@ import { Field, Modal, PhotoField, categoryGlyphs, categoryIconLabels } from './
 
 const numeric = (value: string) => value === '' ? undefined : Number(value)
 const message = (error: unknown) => error instanceof Error ? error.message : 'Não foi possível guardar a alteração.'
+const endpoints = ['origin', 'destination'] as const
+
+function unnamedEndpoints(route: Route) {
+  return endpoints.flatMap(endpoint => {
+    const point = route[endpoint]
+    return point.coords && !pointName(point) ? [{ endpoint, coords: point.coords }] : []
+  })
+}
 
 function useForm() {
   const [busy, setBusy] = useState('')
@@ -89,8 +97,28 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
     setRoute(current => withOpenRoute(current, estimate))
     setShowPreview(true)
   }
+  async function fillEndpointNames(draft: Route, key: string) {
+    const unnamed = unnamedEndpoints(draft)
+    if (!unnamed.length) return
+    const results = await Promise.allSettled(unnamed.map(({ coords }) => identifyLocality(coords, key)))
+    const names = results.flatMap((result, index) =>
+      result.status === 'fulfilled' && result.value ? [{ ...unnamed[index], label: result.value }] : [])
+    if (names.length) setRoute(current => {
+      const next = { ...current }
+      for (const { endpoint, coords, label } of names) {
+        const point = current[endpoint]
+        if (!pointName(point) && point.coords?.lat === coords.lat && point.coords?.lng === coords.lng) {
+          next[endpoint] = { ...point, label }
+        }
+      }
+      return next
+    })
+    setLocalityFeedback(names.length === unnamed.length ? 'Confirma as localidades sugeridas antes de guardar.'
+      : 'Escreve os nomes em falta nos campos Partida e Destino.')
+  }
   const fromLink = (input: string, expanded: boolean) => void run('link', async () => {
     setFeedback('')
+    setLocalityFeedback('')
     const link = input.trim()
     const full = googleLink(link)
     if (expanded) {
@@ -104,8 +132,12 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
       setFeedback('Este link não indica os pontos num formato legível. Podes preenchê-los abaixo.')
       return
     }
-    const importPoint = (label: string, coords: Point['coords'], saved?: Point) =>
-      saved?.label === label ? { ...saved, coords: saved.coords ?? coords } : newPoint(label, coords)
+    const importPoint = (label: string, coords: Point['coords'], saved?: Point) => {
+      if (saved?.label === label) return { ...saved, coords: saved.coords ?? coords }
+      const incoming = newPoint(label, coords)
+      return saved?.coords && incoming.coords && !pointName(incoming) &&
+        saved.coords.lat === incoming.coords.lat && saved.coords.lng === incoming.coords.lng ? saved : incoming
+    }
     const parsed = {
       origin: points.origin ? importPoint(points.origin, points.coordinates?.[0], route.origin) : route.origin,
       destination: points.destination ? importPoint(points.destination, points.coordinates?.at(-1), route.destination) : route.destination,
@@ -121,9 +153,12 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
       : 'Confirma os pontos identificados antes de guardar. O traçado precisa de coordenadas.')
     setShowPreview(true)
     const key = openRouteKey()
-    if (key && needsRoadCalculation(draft)) {
-      await applyOpenRoute(draft, key)
-    }
+    if (!key) return
+    const [road] = await Promise.allSettled([
+      needsRoadCalculation(draft) ? applyOpenRoute(draft, key) : undefined,
+      fillEndpointNames(draft, key),
+    ])
+    if (road.status === 'rejected') throw road.reason
   })
   const recalculate = () => void run('google', async () => {
     if (!token) throw new Error('Inicia sessão nas Definições para usar o cálculo Google.')
@@ -133,23 +168,11 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
     setShowPreview(true)
   })
   const points = [route.origin, ...route.waypoints, route.destination]
-  const unnamedEndpoints = (['origin', 'destination'] as const).filter(key => route[key].coords && !pointName(route[key]))
   const identifyEndpoints = () => void run('localities', async () => {
     setLocalityFeedback('')
     const key = openRouteKey()
     if (!key) throw new Error('Guarda a chave do openrouteservice nas Definições ou escreve os nomes nos campos Partida e Destino.')
-    const results = await Promise.allSettled(unnamedEndpoints.map(endpoint => identifyLocality(route[endpoint].coords!, key)))
-    let count = 0
-    for (const [index, result] of results.entries()) {
-      if (result.status !== 'fulfilled' || !result.value) continue
-      const endpoint = unnamedEndpoints[index]
-      setRoute(current => ({ ...current, [endpoint]: { ...current[endpoint], label: result.value } }))
-      count++
-    }
-    if (!count) throw new Error('Não foi possível identificar as localidades. Podes escrever os nomes manualmente.')
-    setLocalityFeedback(count === unnamedEndpoints.length
-      ? 'Confirma as localidades sugeridas antes de guardar.'
-      : 'Confirma a localidade sugerida e escreve o nome do outro ponto.')
+    await fillEndpointNames(route, key)
   })
   function editPoint(index: number, point: Point) {
     if (index === 0) set('origin', point)
@@ -198,6 +221,19 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
         </div>
         <Field label="Nome do trajeto" wide><input required maxLength={180} value={route.name} placeholder="Nome do percurso"
           onChange={event => set('name', event.target.value)} /></Field>
+        <div className="edit-section form-grid full">
+          <h3 className="full">Nomes no cartão</h3>
+          {endpoints.map(endpoint => <Field key={endpoint} label={endpoint === 'origin' ? 'Partida' : 'Destino'}>
+            <input value={coordinates(route[endpoint].label) ? '' : route[endpoint].label} maxLength={300} placeholder="Nome ou localidade"
+              onChange={event => set(endpoint, { ...route[endpoint], label: event.target.value })} />
+          </Field>)}
+          {unnamedEndpoints(route).length > 0 && <div className="actions full">
+            <button type="button" className="button secondary small" onClick={identifyEndpoints}>
+              {busy === 'localities' ? 'A identificar…' : 'Identificar partida e destino'}
+            </button>
+          </div>}
+          {localityFeedback && <p className="form-hint full" role="status">{localityFeedback}</p>}
+        </div>
         <Field label="Categoria"><select value={route.categoryId} onChange={event => set('categoryId', event.target.value)}>
           <option value="">Sem categoria</option>{categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}
         </select></Field>
@@ -245,12 +281,6 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
           <div className="section-line"><h3>Percurso</h3>
             <button type="button" className="button secondary small" onClick={() => set('waypoints', [...route.waypoints, newPoint()])}><Plus size={16} /> Ponto de passagem</button>
           </div>
-          {!!unnamedEndpoints.length && <div className="actions">
-            <button type="button" className="button secondary small" onClick={identifyEndpoints}>
-              {busy === 'localities' ? 'A identificar…' : 'Identificar partida e destino'}
-            </button>
-          </div>}
-          {localityFeedback && <p className="form-hint" role="status">{localityFeedback}</p>}
           <div className="point-editor">
             {points.map((point, index) => {
               const first = index === 0, last = index === points.length - 1
@@ -258,9 +288,9 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
               return <div className="point-edit-row" key={point.id}>
                 <span className={`point-marker ${first ? 'start' : last ? 'finish' : ''}`}>{first ? 'P' : last ? 'D' : index}</span>
                 <div className="point-detail-edit form-grid">
-                  <Field label={label} wide><input value={point.label} maxLength={300} placeholder="Localidade ou coordenadas"
-                    onChange={event => editPoint(index, updateLabel(point, event.target.value))} /></Field>
-                  <Field label="Coordenadas" wide><CoordinatesInput point={point} onChange={value => editPoint(index, value)} /></Field>
+                  {!first && !last && <Field label={label} wide><input value={point.label} maxLength={300} placeholder="Localidade ou coordenadas"
+                    onChange={event => editPoint(index, updateLabel(point, event.target.value))} /></Field>}
+                  <Field label={first || last ? `Coordenadas · ${label}` : 'Coordenadas'} wide><CoordinatesInput point={point} onChange={value => editPoint(index, value)} /></Field>
                   {!last && <>
                     <Field label="Distância até ao próximo (km)"><input type="number" min="0" step="any" value={point.km ?? ''}
                        onChange={event => editPoint(index, { ...point, km: numeric(event.target.value) })} /></Field>
