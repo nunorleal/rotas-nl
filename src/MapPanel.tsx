@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { LocateFixed, MapPin, Maximize, Minimize, Minus, Plus, Route as RouteIcon } from 'lucide-react'
 import { browserKey, loadMaps, type Computed } from './google.ts'
-import { currentOpenRoute, type Coords, type Route } from './model.ts'
+import { currentOpenRoute, openRouteFingerprint, type Coords, type Route } from './model.ts'
 import { needsRoadCalculation, openRouteKey } from './openrouteservice.ts'
 
 export const mapColors = ['#0b9d83', '#5177d7', '#9b5bca', '#b96d18', '#ce5572', '#38862e']
@@ -228,10 +228,11 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview }: {
   </>
 }
 
-export function MapPanel({ routes, calculated, located, enabled, fullscreen = true, preview, onCalculate }: {
+export function MapPanel({ routes, calculated, located, enabled, fullscreen = true, preview, onCalculate, autoCalculate = false }: {
   routes: Route[]; calculated?: Computed; located?: Coords & { label: string }; enabled: boolean; fullscreen?: boolean
   preview?: { label: string; open: () => void }
   onCalculate?: (routes: Route[]) => Promise<void>
+  autoCalculate?: boolean
 }) {
   const data = useMemo(() => {
     const data = getData(routes, calculated)
@@ -254,12 +255,28 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
   const [expanded, setExpanded] = useState(false)
   const [routing, setRouting] = useState(false)
   const [routingError, setRoutingError] = useState('')
+  const autoAttempt = useRef('')
   const load = !preview && !!browserKey && enabled && online
   const googleVisible = load && ready && !error
   const streetTiles = enabled && online && !googleVisible && offline.points.length > 0
   const showsOpenRoute = (!googleVisible || !calculated?.path.length || routes.length > 1) &&
     routes.some(route => currentOpenRoute(route))
   const missingRoads = onCalculate && online && !calculated?.path.length ? routes.filter(needsRoadCalculation) : []
+  const autoRoute = autoCalculate && missingRoads.length === 1 ? missingRoads[0] : undefined
+  async function calculateRoads(pending: Route[]) {
+    if (!pending.length || !onCalculate) return
+    setRouting(true); setRoutingError('')
+    try { await onCalculate(pending) }
+    catch (error) { setRoutingError(error instanceof Error ? error.message : 'Não foi possível calcular o percurso.') }
+    finally { setRouting(false) }
+  }
+  useEffect(() => {
+    if (!autoRoute || routing || !openRouteKey()) return
+    const attempt = autoRoute.id + openRouteFingerprint(autoRoute)
+    if (autoAttempt.current === attempt) return
+    autoAttempt.current = attempt
+    void calculateRoads([autoRoute])
+  }, [autoRoute, onCalculate, routing])
   useEffect(() => {
     const connection = () => setOnline(navigator.onLine)
     window.addEventListener('online', connection)
@@ -360,12 +377,9 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
     {!preview && attribution}
     {!!(missingRoads.length || routing || routingError) && <div className="map-road-action">
       {(missingRoads.length > 0 || routing) && (openRouteKey() ?
-        <button type="button" className="button secondary small" disabled={routing} onClick={async () => {
-          setRouting(true); setRoutingError('')
-          try { await onCalculate?.(missingRoads) }
-          catch (error) { setRoutingError(error instanceof Error ? error.message : 'Não foi possível calcular o percurso.') }
-          finally { setRouting(false) }
-        }}><RouteIcon size={16} />{routing ? 'A calcular…' : 'Calcular por estrada'}</button> :
+        <button type="button" className="button secondary small" disabled={routing} onClick={() => void calculateRoads(missingRoads)}>
+          <RouteIcon size={16} />{routing ? 'A calcular…' : 'Calcular por estrada'}
+        </button> :
         <a className="button secondary small" href="#definicoes">Configurar openrouteservice</a>)}
       {routingError && <p className="error" role="alert">{routingError}</p>}
     </div>}

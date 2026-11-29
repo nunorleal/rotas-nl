@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
-import { defaultCategories, kinds, type Route } from './model.ts'
+import { currentOpenRoute, defaultCategories, kinds, recoverLinkCoordinates, withOpenRoute, type OpenRouteEstimate, type Route } from './model.ts'
 import { type Change, type CloudRow, type State, entryKey, libraryFrom, readState, receiveCloud, saveChanges, updateState } from './storage.ts'
 
 const url = import.meta.env.VITE_SUPABASE_URL
@@ -141,6 +141,20 @@ export function useLibrary(account?: string, authenticated = false) {
     })
     void sync()
   }
+  const saveRoadEstimate = async (id: string, estimate: OpenRouteEstimate) => {
+    let saved = false
+    await update(state => {
+      const entry = state[entryKey('routes', id)]
+      if (!entry || entry.value.deleted) return
+      const route = recoverLinkCoordinates(entry.value as unknown as Route)
+      if (currentOpenRoute(route)) return
+      const value = withOpenRoute(route, estimate)
+      if (value === route) return
+      saveChanges(state, [{ kind: 'routes', value }], !!account)
+      saved = true
+    })
+    if (saved) void sync()
+  }
   const removeGroup = async (kind: 'trips' | 'categories', id: string) => {
     await update(state => {
       const group = state[entryKey(kind, id)]?.value ??
@@ -181,7 +195,7 @@ export function useLibrary(account?: string, authenticated = false) {
     return count
   }
   return {
-    ready, library: libraryFrom(state), save, saveChecked, patchRoute, removeGroup,
+    ready, library: libraryFrom(state), save, saveChecked, patchRoute, saveRoadEstimate, removeGroup,
     touchRoute: (id: string) => patchRoute(id, { lastOpened: new Date().toISOString() }), resolve, sync, importDevice, status,
     conflicts: Object.values(state).filter(entry => entry.conflict),
     pending: Object.values(state).filter(entry => entry.mutation && !entry.conflict).length,

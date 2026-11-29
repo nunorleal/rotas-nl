@@ -10,10 +10,10 @@ import { Statistics } from './Statistics.tsx'
 import { TripDetail, TripLibrary } from './Trips.tsx'
 import { AppVersion, ConfirmDeletion, Empty, PageTitle } from './ui.tsx'
 import { cloud, useLibrary } from './useLibrary.ts'
-import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today, withOpenRoute,
+import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today,
   type Category, type Route, type Settings, type Trip } from './model.ts'
 import { download, exportCsv, exportRoute, importGeo, readBackup } from './transfer.ts'
-import { calculateOpenRoute, openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
+import { calculateOpenRoute, needsRoadCalculation, openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
 
 const navigation = [
   { key: 'inicio', label: 'Início', icon: House },
@@ -180,7 +180,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       if (!key) throw new Error('Guarda a chave do openrouteservice nas Definições.')
       for (const route of routes) {
         const estimate = await calculateOpenRoute(route, key)
-        await storage.saveChecked({ kind: 'routes', value: withOpenRoute(route, estimate) }, route.updatedAt)
+        await storage.saveRoadEstimate(route.id, estimate)
       }
     },
     export: (route, ext) => {
@@ -329,6 +329,11 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       trips={trips} token={session?.access_token} mapsEnabled={mapsEnabled} onClose={close} onSave={async value => {
         await storage.saveChecked({ kind: 'routes', value }, editor.editing ? editor.value.updatedAt : undefined)
         close(); notify(editor.editing ? 'Trajeto atualizado.' : 'Trajeto guardado.')
+        if (navigator.onLine && openRouteKey() && needsRoadCalculation(value)) {
+          void routeActions.calculate([value]).catch(() => {
+            notify('Trajeto guardado. Podes voltar a tentar o cálculo por estrada no mapa.', true)
+          })
+        }
         if (!editor.editing && page !== 'inicio' && page !== 'viagens') go('trajetos', value.id)
       }} />}
     {editor?.kind === 'trip' && <TripEditor key={editor.value.id} initial={editor.value} editing={editor.editing} onClose={close} onSave={async value => {
