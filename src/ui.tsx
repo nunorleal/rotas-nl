@@ -1,6 +1,6 @@
 import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { Bike, CarFront, Compass, BriefcaseBusiness, Footprints, MapPin, Flag, Palmtree, X, ImagePlus, Plus, MapPinned, Mountain } from 'lucide-react'
-import type { Category, CategoryIcon, Status } from './model.ts'
+import { Bike, CarFront, ChevronDown, Compass, BriefcaseBusiness, Footprints, MapPin, Flag, Palmtree, X, ImagePlus, Plus, MapPinned, Mountain } from 'lucide-react'
+import { statuses, type Category, type CategoryIcon, type Status } from './model.ts'
 import { readPhoto } from './transfer.ts'
 import { version } from '../package.json'
 
@@ -102,9 +102,21 @@ export function Empty({ icon, title, text, action, onAction, compact }: {
   </div>
 }
 
-export function StatusTag({ status }: { status: Status }) {
+export function StatusPicker({ status, label, onChange }: {
+  status: Status; label: string; onChange: (status: Status) => Promise<void>
+}) {
+  const [busy, setBusy] = useState(false)
   const color = { 'Por planear': 'neutral', Planeado: 'blue', 'Em curso': 'gold', Realizado: 'green' }[status]
-  return <span className={`tag tag-${color}`}>{status}</span>
+  return <span className={`status-picker tag-${color}`}>
+    <select className="tag" value={status} aria-label={label} disabled={busy} onChange={async event => {
+      const next = event.currentTarget.value as Status
+      setBusy(true)
+      try { await onChange(next) } finally { setBusy(false) }
+    }}>
+      {statuses.map(status => <option key={status}>{status}</option>)}
+    </select>
+    <ChevronDown aria-hidden="true" size={13} />
+  </span>
 }
 export function CategoryTag({ category }: { category?: Category }) {
   if (!category) return null

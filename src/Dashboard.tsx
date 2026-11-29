@@ -1,12 +1,13 @@
 import { Activity, ArrowUpRight, CalendarDays, Clock3, Flag, Heart, Luggage, Map, MapPinned, Plus, Route as RouteIcon } from 'lucide-react'
-import { duration, formatDate, km, today, totals, type Category, type Route, type Settings, type Trip } from './model.ts'
+import { duration, formatDate, km, today, totals, type Category, type Route, type Settings, type Status, type Trip } from './model.ts'
 import { LayoutToggle, RouteCards, type RouteActions } from './Routes.tsx'
-import { Empty, StatusTag } from './ui.tsx'
+import { Empty, StatusPicker } from './ui.tsx'
 
-export function Dashboard({ routes, trips, categories, layout, onLayout, actions, add, openTrips, openRoutes, openFavorites, openTrip, addTrip, mapsEnabled }: {
+export function Dashboard({ routes, trips, categories, layout, onLayout, actions, add, openTrips, openRoutes, openFavorites, openTrip, addTrip, setTripStatus, mapsEnabled }: {
   routes: Route[]; trips: Trip[]; categories: Category[]; layout: Settings['layout']; onLayout: (value: Settings['layout']) => void
   actions: RouteActions; add: () => void; openTrips: () => void; openRoutes: () => void; openFavorites: () => void
   openTrip: (trip: Trip) => void; addTrip: () => void; mapsEnabled: boolean
+  setTripStatus: (trip: Trip, status: Status) => Promise<void>
 }) {
   const { planned, completed, time } = totals(routes)
   const recent = [...routes].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 4)
@@ -52,7 +53,7 @@ export function Dashboard({ routes, trips, categories, layout, onLayout, actions
         <div className="panel">{next.length ? <ul className="trip-next">{next.map(trip => <li key={trip.id}>
           <span className="stat-icon tone-gold"><CalendarDays size={18} /></span>
           <button className="text-button" onClick={() => openTrip(trip)}><strong>{trip.name}</strong><small>{formatDate(trip.start)}</small></button>
-          <StatusTag status={trip.status} />
+          <StatusPicker status={trip.status} label={`Estado da viagem ${trip.name}`} onChange={status => setTripStatus(trip, status)} />
         </li>)}</ul> : <Empty icon={<CalendarDays size={24} />} title="Sem viagens marcadas"
           text="Adiciona uma viagem com data de início." action="Nova viagem" onAction={addTrip} />}</div>
       </section>

@@ -3,15 +3,15 @@ import { CalendarDays, CheckCheck, Clock3, Copy, Ellipsis, ExternalLink, FileDow
 import { browserKey, compute, geocodeAddress, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { pointUrl } from './links.ts'
-import { currentOpenRoute, duration, formatDate, km, modes, normalize, openUrl, pointName, pointValue, statuses, type Category, type Coords, type Route, type Settings, type Trip } from './model.ts'
-import { CategoryTag, Cover, Empty, PageTitle, StatusTag } from './ui.tsx'
+import { currentOpenRoute, duration, formatDate, km, modes, normalize, openUrl, pointName, pointValue, statuses, type Category, type Coords, type Route, type Settings, type Status, type Trip } from './model.ts'
+import { CategoryTag, Cover, Empty, PageTitle, StatusPicker } from './ui.tsx'
 
 export type RouteActions = {
   view: (route: Route) => void
   edit: (route: Route) => void
   duplicate: (route: Route) => void
   favorite: (route: Route) => void
-  complete: (route: Route) => void
+  setStatus: (route: Route, status: Status) => Promise<void>
   remove: (route: Route) => void
   share: (route: Route) => void
   opened: (route: Route) => void
@@ -62,7 +62,7 @@ export function RouteMenu({ route, actions }: { route: Route; actions: RouteActi
     { label: 'Duplicar', icon: <Copy size={16} />, act: () => actions.duplicate(route) },
     { label: 'Partilhar', icon: <Share2 size={16} />, act: () => actions.share(route), disabled: !openUrl(route) },
     { label: route.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos', icon: <Heart size={16} />, act: () => actions.favorite(route) },
-    { label: 'Marcar como realizado', icon: <CheckCheck size={16} />, act: () => actions.complete(route), disabled: route.status === 'Realizado' },
+    { label: 'Marcar como realizado', icon: <CheckCheck size={16} />, act: () => void actions.setStatus(route, 'Realizado'), disabled: route.status === 'Realizado' },
     { label: 'Exportar GPX', icon: <FileDown size={16} />, act: () => actions.export(route, 'gpx') },
     { label: 'Exportar KML', icon: <FileDown size={16} />, act: () => actions.export(route, 'kml') },
   ]
@@ -111,7 +111,9 @@ export function RouteCards({ routes, categories, layout, actions, mapsEnabled }:
           <span><RouteIcon size={15} />{km(route.distance)}</span><span><Clock3 size={15} />{duration(route.duration)}</span>
           <span><MapPin size={15} />{route.waypoints.length} {route.waypoints.length === 1 ? 'paragem' : 'passagens'}</span>
         </div>
-        <div className="route-tags"><CategoryTag category={category} /><StatusTag status={route.status} /></div>
+        <div className="route-tags"><CategoryTag category={category} />
+          <StatusPicker status={route.status} label={`Estado do trajeto ${route.name}`} onChange={status => actions.setStatus(route, status)} />
+        </div>
       </div>
       <div className="route-card-foot">
         <OpenGoogle route={route} actions={actions} />
@@ -277,7 +279,10 @@ export function RouteDetail({ route, category, trip, actions, token, mapsEnabled
       </section>
     </div>
     <div className="panel details-panel">
-      <div className="route-tags"><CategoryTag category={category} /><StatusTag status={route.status} />{trip && <span className="tag category-tag">{trip.name}</span>}</div>
+      <div className="route-tags"><CategoryTag category={category} />
+        <StatusPicker status={route.status} label={`Estado do trajeto ${route.name}`} onChange={status => actions.setStatus(route, status)} />
+        {trip && <span className="tag category-tag">{trip.name}</span>}
+      </div>
       <div className="facts">
         <div><RouteIcon size={17} /><span>Distância guardada</span><strong>{km(route.distance)}</strong></div>
         <div><Clock3 size={17} /><span>Duração estimada</span><strong>{duration(route.duration)}</strong></div>

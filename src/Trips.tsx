@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react'
 import { CalendarDays, ChevronDown, ChevronUp, Clock3, FolderOpen, GripVertical, Luggage, MapPin, Pencil, Plus, Route as RouteIcon, Trash2 } from 'lucide-react'
 import { MapPanel, mapColors } from './MapPanel.tsx'
 import { OpenGoogle, type RouteActions } from './Routes.tsx'
-import { duration, formatDate, km, pointName, sum, tripRoutes, type Route, type Trip } from './model.ts'
-import { Cover, Empty, Field, Modal, PageTitle, StatusTag } from './ui.tsx'
+import { duration, formatDate, km, pointName, sum, tripRoutes, type Route, type Status, type Trip } from './model.ts'
+import { Cover, Empty, Field, Modal, PageTitle, StatusPicker } from './ui.tsx'
 
-export function TripLibrary({ trips, routes, add, view, edit, remove }: {
+export function TripLibrary({ trips, routes, add, view, edit, remove, setStatus }: {
   trips: Trip[]; routes: Route[]; add: () => void; view: (trip: Trip) => void; edit: (trip: Trip) => void; remove: (trip: Trip) => void
+  setStatus: (trip: Trip, status: Status) => Promise<void>
 }) {
   const ordered = [...trips].sort((a, b) => (a.start || '9999').localeCompare(b.start || '9999') || a.name.localeCompare(b.name))
   return <>
@@ -17,7 +18,10 @@ export function TripLibrary({ trips, routes, add, view, edit, remove }: {
       return <article className="trip-card panel" key={trip.id}>
         <button className="cover-button" aria-label={`Ver ${trip.name}`} onClick={() => view(trip)}><Cover src={trip.cover} kind="trip" /></button>
         <div className="trip-card-body">
-          <div className="section-line"><button className="text-button route-name" onClick={() => view(trip)}>{trip.name}</button><StatusTag status={trip.status} /></div>
+          <div className="section-line">
+            <button className="text-button route-name" onClick={() => view(trip)}>{trip.name}</button>
+            <StatusPicker status={trip.status} label={`Estado da viagem ${trip.name}`} onChange={status => setStatus(trip, status)} />
+          </div>
           {trip.destination && <p><MapPin size={15} />{trip.destination}</p>}
           {(trip.start || trip.end) && <p><CalendarDays size={15} />{[trip.start, trip.end].filter(Boolean).map(formatDate).join(' – ')}</p>}
           <p><RouteIcon size={15} />{legs.length} {legs.length === 1 ? 'trajeto' : 'trajetos'} · {km(legs.some(leg => leg.distance !== undefined) ? sum(legs, 'distance') : undefined)}</p>
@@ -76,10 +80,11 @@ function AddSavedRoute({ available, add, close }: {
   </Modal>
 }
 
-export function TripDetail({ trip, routes, actions, mapsEnabled, add, addExisting, edit, remove, reorder }: {
+export function TripDetail({ trip, routes, actions, mapsEnabled, add, addExisting, edit, remove, reorder, setStatus }: {
   trip: Trip; routes: Route[]; actions: RouteActions; mapsEnabled: boolean; add: () => void
   addExisting: (route: Route) => Promise<void>
   edit: () => void; remove: () => void; reorder: (routes: Route[]) => void
+  setStatus: (trip: Trip, status: Status) => Promise<void>
 }) {
   const legs = useMemo(() => tripRoutes(routes, trip.id), [routes, trip.id])
   const [dragging, setDragging] = useState('')
@@ -104,7 +109,7 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, add, addExistin
     </>} />
     <section className="panel details-panel">
       {trip.cover && <div className="trip-detail-cover"><Cover src={trip.cover} kind="trip" /></div>}
-      <StatusTag status={trip.status} />
+      <StatusPicker status={trip.status} label={`Estado da viagem ${trip.name}`} onChange={status => setStatus(trip, status)} />
       <div className="facts">
         <div><CalendarDays size={17} /><span>Início</span><strong>{formatDate(trip.start)}</strong></div>
         <div><CalendarDays size={17} /><span>Fim</span><strong>{formatDate(trip.end)}</strong></div>

@@ -11,7 +11,7 @@ import { TripDetail, TripLibrary } from './Trips.tsx'
 import { AppVersion, ConfirmDeletion, Empty, PageTitle } from './ui.tsx'
 import { cloud, useLibrary } from './useLibrary.ts'
 import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today,
-  type Category, type Route, type Settings, type Trip } from './model.ts'
+  type Category, type Route, type Settings, type Status, type Trip } from './model.ts'
 import { download, exportCsv, exportRoute, importGeo, readBackup } from './transfer.ts'
 import { calculateOpenRoute, needsRoadCalculation, openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
 
@@ -152,8 +152,8 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     },
     favorite: route => void persist(route.favorite ? 'Removido dos favoritos.' : 'Adicionado aos favoritos.',
       storage.patchRoute(route.id, { favorite: !route.favorite })),
-    complete: route => void persist('Trajeto marcado como realizado.',
-      storage.patchRoute(route.id, { status: 'Realizado', completed: route.completed || today() })),
+    setStatus: (route, status) => persist(status === 'Realizado' ? 'Trajeto marcado como realizado.' : 'Estado do trajeto atualizado.',
+      storage.patchRoute(route.id, status === 'Realizado' ? { status, completed: route.completed || today() } : { status })),
     remove: route => {
       setDeletion({
         title: 'Eliminar trajeto', description: `Queres eliminar «${route.name}» da biblioteca?`,
@@ -189,6 +189,10 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     },
   }
   const onCsv = (selected: Route[]) => download('rotas-nl.csv', exportCsv(selected, { ...library, categories }), 'text/csv;charset=utf-8')
+  const setTripStatus = (trip: Trip, status: Status) => {
+    const value: Trip = { ...trip, status }
+    return persist('Estado da viagem atualizado.', storage.saveChecked({ kind: 'trips', value }, trip.updatedAt))
+  }
   const removeTrip = (trip: Trip) => {
     setDeletion({
       title: 'Eliminar viagem', description: `Queres eliminar «${trip.name}»? Os trajetos ficam na tua biblioteca.`,
@@ -250,13 +254,13 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     'Armazenamento indisponível' : 'A carregar a biblioteca…'} /></div>
   else if (page === 'inicio') content = <Dashboard routes={routes} trips={trips} categories={categories} layout={settings.layout} mapsEnabled={mapsEnabled}
     onLayout={onLayout} actions={routeActions} add={() => addRoute()} addTrip={addTrip} openRoutes={() => go('trajetos')}
-    openTrips={() => go('viagens')} openFavorites={() => go('favoritos')} openTrip={trip => go('viagens', trip.id)} />
+    openTrips={() => go('viagens')} openFavorites={() => go('favoritos')} openTrip={trip => go('viagens', trip.id)} setTripStatus={setTripStatus} />
   else if (page === 'trajetos' && route) content = <RouteDetail key={route.id} route={route} actions={routeActions}
     category={categories.find(item => item.id === route.categoryId)} trip={trips.find(item => item.id === route.tripId)}
     token={session?.access_token} mapsEnabled={mapsEnabled} />
   else if (page === 'trajetos' || page === 'favoritos') content = <RouteLibrary key={page} routes={routes} categories={categories}
     trips={trips} favorites={page === 'favoritos'} layout={settings.layout} mapsEnabled={mapsEnabled} onLayout={onLayout} actions={routeActions} add={() => addRoute()} onCsv={onCsv} />
-  else if (page === 'viagens' && trip) content = <TripDetail key={trip.id} trip={trip} routes={routes} actions={routeActions}
+  else if (page === 'viagens' && trip) content = <TripDetail key={trip.id} trip={trip} routes={routes} actions={routeActions} setStatus={setTripStatus}
     mapsEnabled={mapsEnabled} add={() => addRoute(trip.id)} edit={() => setEditor({ kind: 'trip', value: trip, editing: true })}
     addExisting={async route => {
       await storage.addRouteToTrip(route.id, trip.id, route.tripId)
@@ -268,7 +272,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
         kind: 'routes' as const, value: { ...value, position: start + index - ordered.length },
       }))))
     }} />
-  else if (page === 'viagens') content = <TripLibrary trips={trips} routes={routes} add={addTrip} view={trip => go('viagens', trip.id)}
+  else if (page === 'viagens') content = <TripLibrary trips={trips} routes={routes} add={addTrip} view={trip => go('viagens', trip.id)} setStatus={setTripStatus}
     edit={trip => setEditor({ kind: 'trip', value: trip, editing: true })} remove={removeTrip} />
   else if (page === 'estatisticas') content = <Statistics routes={routes} categories={categories} trips={trips} />
   else if (page === 'mapa') {
