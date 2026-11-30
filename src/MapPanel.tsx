@@ -376,7 +376,7 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
     {!googleVisible && !offline.points.length && !load && <div className="map-blank">{home
       ? 'Os trajetos com coordenadas ou traçado guardado aparecem aqui.'
       : 'Os pontos com coordenadas próprias aparecem aqui.'}</div>}
-    {!!offline.points.length && home?.details}
+    {home?.details}
     {preview && <button type="button" className="map-preview-button" aria-label={preview.label} onClick={preview.open}>
       <span className="map-preview-pin" aria-hidden="true"><MapPin size={14} /></span>
     </button>}

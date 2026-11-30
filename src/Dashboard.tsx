@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ArrowUpRight, CalendarDays, Clock3, Heart, Image, Layers, Route as RouteIcon } from 'lucide-react'
 import { MapPanel } from './MapPanel.tsx'
-import { currentOpenRoute, duration, formatDate, km, pointName, today, totals, type Category, type Route, type Settings, type Status, type Trip } from './model.ts'
+import { currentOpenRoute, duration, formatDate, km, pointName, sum, today, totals, type Category, type Route, type Settings, type Status, type Trip } from './model.ts'
 import { LayoutToggle, RouteCards, type RouteActions } from './Routes.tsx'
 import { Empty, StatusPicker } from './ui.tsx'
 
@@ -24,8 +24,9 @@ export function Dashboard({ routes, trips, categories, layout, onLayout, actions
   })
   const showPhoto = homeView === 'photo'
   const selected = mapped.find(route => route.id === homeView)
-  const featured = selected ?? mapped[0]
-  const endpoints = featured ? [pointName(featured.origin), pointName(featured.destination)].filter(Boolean).join(' → ') : ''
+  const endpoints = selected ? [pointName(selected.origin), pointName(selected.destination)].filter(Boolean).join(' → ') : ''
+  const distance = selected ? selected.distance : routes.some(route => route.distance !== undefined) ? sum(routes, 'distance') : undefined
+  const travelTime = selected ? selected.duration : routes.some(route => route.duration !== undefined) ? time : undefined
   const next = trips.filter(trip => trip.start >= today() && trip.status !== 'Realizado').sort((a, b) => a.start.localeCompare(b.start)).slice(0, 4)
   const favorites = routes.filter(route => route.favorite).slice(0, 4)
   const metrics = [
@@ -52,12 +53,14 @@ export function Dashboard({ routes, trips, categories, layout, onLayout, actions
       </div>
       {showPhoto ? <div className="home-road-photo">
         <img src={import.meta.env.BASE_URL + 'estrada.jpg'} alt="Vista de uma mota numa estrada junto ao rio" />
-      </div> : <MapPanel key={selected?.id ?? 'all'} routes={selected ? [selected] : mapped} enabled={mapsEnabled} home={{ details: featured &&
+      </div> : <MapPanel key={selected?.id ?? 'all'} routes={selected ? [selected] : mapped} enabled={mapsEnabled} home={{ details: routes.length > 0 &&
         <div className="home-map-details">
-          <StatusPicker status={featured.status} label={`Estado no mapa de ${featured.name}`} onChange={status => actions.setStatus(featured, status)} />
-          <button type="button" className="text-button home-map-route" onClick={() => actions.view(featured)}>{featured.name}<ArrowUpRight size={15} /></button>
-          {endpoints && <p>{endpoints}</p>}
-          <div className="route-metrics"><span><RouteIcon size={15} />{km(featured.distance)}</span><span><Clock3 size={15} />{duration(featured.duration)}</span></div>
+          {selected ? <>
+            <StatusPicker status={selected.status} label={`Estado no mapa de ${selected.name}`} onChange={status => actions.setStatus(selected, status)} />
+            <button type="button" className="text-button home-map-route" onClick={() => actions.view(selected)}>{selected.name}<ArrowUpRight size={15} /></button>
+            {endpoints && <p>{endpoints}</p>}
+          </> : <h2 className="home-map-route">{routes.length} {routes.length === 1 ? 'trajeto' : 'trajetos'}</h2>}
+          <div className="route-metrics"><span><RouteIcon size={15} />{km(distance)}</span><span><Clock3 size={15} />{duration(travelTime)}</span></div>
         </div> }} />}
     </section>
     <section className="dashboard-overview" aria-label="Atividade">
