@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { ArrowLeft, ChartColumnIncreasing, ChevronRight, CircleHelp, Cloud, CloudOff, Heart, House, Luggage, Map, MapPinned, Plus, Route as RouteIcon, Settings2, X } from 'lucide-react'
+import { ArrowLeft, ChartColumnIncreasing, ChevronRight, CircleHelp, Cloud, CloudOff, Ellipsis, Heart, House, Luggage, Map, MapPinned, PanelLeftClose, PanelLeftOpen, Plus, Route as RouteIcon, Settings2, X } from 'lucide-react'
 import { Dashboard } from './Dashboard.tsx'
 import { CategoryEditor, RouteEditor, TripEditor } from './Editors.tsx'
 import { MapPanel } from './MapPanel.tsx'
@@ -24,6 +24,8 @@ const navigation = [
   { key: 'favoritos', label: 'Favoritos', icon: Heart },
   { key: 'definicoes', label: 'Definições', icon: Settings2 },
 ] as const
+const mobilePrimary = navigation.slice(0, 4)
+const mobileMore = navigation.slice(4)
 type Page = typeof navigation[number]['key']
 type Editor = { kind: 'route'; value: Route; editing: boolean } | { kind: 'trip'; value: Trip; editing: boolean } |
   { kind: 'category'; value: Category; editing: boolean }
@@ -92,6 +94,10 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   const [deletion, setDeletion] = useState<{ title: string; description: string; confirm: () => Promise<void> }>()
   const [toast, setToast] = useState<{ message: string; error: boolean }>()
   const [mapSelected, setMapSelected] = useState('')
+  const mobileMenu = useRef<HTMLDetailsElement>(null)
+  const [sidePreference, setSidePreference] = useState<boolean>()
+  const [compactScreen, setCompactScreen] = useState(() => window.matchMedia('(max-width: 1100px)').matches)
+  const sidebarCollapsed = sidePreference ?? compactScreen
   const { page, id, accessLinkError } = location
   const { library } = storage
   const routes = active(library.routes).map(recoverLinkCoordinates), trips = active(library.trips), categories = categoriesFor(library)
@@ -114,11 +120,25 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     window.history.replaceState(window.history.state, '', url)
   }, [location])
   useEffect(() => {
+    const query = window.matchMedia('(max-width: 1100px)')
+    const update = () => setCompactScreen(query.matches)
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+  useEffect(() => {
+    const dismiss = (event: Event) => {
+      const menu = mobileMenu.current
+      if (menu?.open && !event.composedPath().includes(menu)) menu.open = false
+    }
+    document.addEventListener('pointerdown', dismiss, true)
+    return () => document.removeEventListener('pointerdown', dismiss, true)
+  }, [])
+  useEffect(() => {
     document.documentElement.dataset.theme = settings.theme
     const system = window.matchMedia('(prefers-color-scheme: dark)')
     const color = () => {
       const dark = settings.theme === 'dark' || (settings.theme === 'system' && system.matches)
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#101d1c' : '#0c2424')
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#101214' : '#f5f3ef')
     }
     color()
     system.addEventListener('change', color)
@@ -253,15 +273,15 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   if (!storage.ready) content = <div className="panel"><Empty title={storage.status === 'Armazenamento indisponível' ?
     'Armazenamento indisponível' : 'A carregar a biblioteca…'} /></div>
   else if (page === 'inicio') content = <Dashboard routes={routes} trips={trips} categories={categories} layout={settings.layout} mapsEnabled={mapsEnabled}
-    onLayout={onLayout} actions={routeActions} add={() => addRoute()} addTrip={addTrip} openRoutes={() => go('trajetos')}
+    onLayout={onLayout} actions={routeActions} addTrip={addTrip} openRoutes={() => go('trajetos')}
     openTrips={() => go('viagens')} openFavorites={() => go('favoritos')} openTrip={trip => go('viagens', trip.id)} setTripStatus={setTripStatus} />
   else if (page === 'trajetos' && route) content = <RouteDetail key={route.id} route={route} actions={routeActions}
     category={categories.find(item => item.id === route.categoryId)} trip={trips.find(item => item.id === route.tripId)}
     token={session?.access_token} mapsEnabled={mapsEnabled} />
   else if (page === 'trajetos' || page === 'favoritos') content = <RouteLibrary key={page} routes={routes} categories={categories}
-    trips={trips} favorites={page === 'favoritos'} layout={settings.layout} mapsEnabled={mapsEnabled} onLayout={onLayout} actions={routeActions} add={() => addRoute()} onCsv={onCsv} />
+    trips={trips} favorites={page === 'favoritos'} layout={settings.layout} mapsEnabled={mapsEnabled} onLayout={onLayout} actions={routeActions} onCsv={onCsv} />
   else if (page === 'viagens' && trip) content = <TripDetail key={trip.id} trip={trip} routes={routes} actions={routeActions} setStatus={setTripStatus}
-    mapsEnabled={mapsEnabled} add={() => addRoute(trip.id)} edit={() => setEditor({ kind: 'trip', value: trip, editing: true })}
+    mapsEnabled={mapsEnabled} edit={() => setEditor({ kind: 'trip', value: trip, editing: true })}
     addExisting={async route => {
       await storage.addRouteToTrip(route.id, trip.id, route.tripId)
       notify('Trajeto adicionado à viagem.')
@@ -297,32 +317,33 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
 
   const close = () => setEditor(undefined)
   const detailed = !!(route || trip)
-  return <div className="app-shell">
+  return <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''} ${page === 'inicio' ? 'app-home' : ''}`}>
     <a href="#main" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus() }}>Saltar para o conteúdo</a>
     <aside className="sidebar">
-      <a href="#inicio" className="brand" aria-label="Rotas NL, Início"><img src={appIcon} alt="" /><span><strong>Rotas NL</strong><AppVersion /></span></a>
-      <nav aria-label="Menu principal" className="side-nav">
-        <p className="nav-label">A TUA BIBLIOTECA</p>
-        {navigation.slice(0, -1).map(item => <a key={item.key} href={'#' + item.key} aria-current={page === item.key ? 'page' : undefined}>
-          <item.icon size={19} />{item.label}</a>)}
-        <div className="nav-divider" />
-        <a href="#definicoes" aria-current={page === 'definicoes' ? 'page' : undefined}><Settings2 size={19} />Definições</a>
+      <div className="sidebar-heading">
+        <a href="#inicio" className="brand" aria-label="Rotas NL, Início"><img src={appIcon} alt="" /><span><strong>Rotas NL</strong><AppVersion /></span></a>
+        <button type="button" className="icon-button sidebar-toggle" aria-expanded={!sidebarCollapsed} aria-controls="main-navigation"
+          aria-label={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'} onClick={() => setSidePreference(!sidebarCollapsed)}>
+          {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+        </button>
+      </div>
+      <nav aria-label="Menu principal" className="side-nav" id="main-navigation">
+        {navigation.map(item => <a key={item.key} href={'#' + item.key} aria-label={item.label} title={sidebarCollapsed ? item.label : undefined}
+          aria-current={page === item.key ? 'page' : undefined}><item.icon size={19} /><span>{item.label}</span></a>)}
       </nav>
       <div className="sidebar-bottom">
-        <button className="button primary side-add" disabled={!storage.ready} onClick={() => addRoute()}><Plus size={20} /> Novo trajeto</button>
-        <a href="#definicoes" className="side-status">
+        <a href="#definicoes" className="side-status" aria-label={`${account ? 'A tua conta' : 'Biblioteca local'} · ${storage.status}`}>
           <span className="status-symbol">{session ? <Cloud size={17} /> : <CloudOff size={17} />}</span>
           <span><strong>{account ? 'A tua conta' : 'Biblioteca local'}</strong><small>{storage.status}</small></span>
         </a>
       </div>
     </aside>
     <header className="topbar">
-      <a className="mobile-brand" href="#inicio"><img src={appIcon} alt="" /><span><strong>Rotas NL</strong><AppVersion /></span></a>
-      <div className="breadcrumb"><span>Biblioteca</span><ChevronRight size={15} /><strong>{nav.label}</strong></div>
-      <div className="actions">
-        <a href="#definicoes" className="icon-button desktop-quick" aria-label="Definições e ajuda" title="Definições e ajuda"><CircleHelp size={19} /></a>
-        <button className="button top-add" disabled={!storage.ready} onClick={() => addRoute()} aria-label="Novo trajeto"><Plus size={20} /><span>Novo trajeto</span></button>
+      <div className="header-location">
+        <a className="mobile-brand" href="#inicio" aria-label="Rotas NL, Início"><img src={appIcon} alt="" /></a>
+        {page === 'inicio' ? <h1>Início</h1> : <div className="breadcrumb"><span>Biblioteca</span><ChevronRight size={15} /><strong>{nav.label}</strong></div>}
       </div>
+      <button className="button primary top-add" disabled={!storage.ready} onClick={() => addRoute(trip?.id)}><Plus size={19} /><span>Novo trajeto</span></button>
     </header>
     <main className="main" id="main" tabIndex={-1}>
       {detailed && <button className="text-button back" onClick={() => go(page)}><ArrowLeft size={17} /> Voltar a {nav.label.toLowerCase()}</button>}
@@ -330,8 +351,21 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       {page === 'definicoes' && <div className="settings-version"><AppVersion /></div>}
     </main>
     <nav className="bottom-nav" aria-label="Menu principal">
-      {navigation.map(item => <a key={item.key} href={'#' + item.key} aria-current={page === item.key ? 'page' : undefined}>
+      {mobilePrimary.map(item => <a key={item.key} href={'#' + item.key} aria-current={page === item.key ? 'page' : undefined}>
         <item.icon size={19} /><span>{item.label}</span></a>)}
+      <details ref={mobileMenu} className="bottom-more" onKeyDown={event => {
+        if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() }
+        if (event.key === 'Tab') {
+          const menu = event.currentTarget
+          requestAnimationFrame(() => { if (!menu.contains(document.activeElement)) menu.open = false })
+        }
+      }}>
+        <summary data-active={mobileMore.some(item => item.key === page)}><Ellipsis size={19} /><span>Mais</span></summary>
+        <div className="dropdown">{mobileMore.map(item => <a key={item.key} href={'#' + item.key}
+          aria-current={page === item.key ? 'page' : undefined} onClick={event => { event.currentTarget.closest('details')!.open = false }}>
+          <item.icon size={17} />{item.label}
+        </a>)}</div>
+      </details>
     </nav>
     {editor?.kind === 'route' && <RouteEditor key={editor.value.id} initial={editor.value} editing={editor.editing} categories={categories}
       trips={trips} token={session?.access_token} mapsEnabled={mapsEnabled} onClose={close} onSave={async value => {

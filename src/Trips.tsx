@@ -3,7 +3,7 @@ import { CalendarDays, ChevronDown, ChevronUp, Clock3, FolderOpen, GripVertical,
 import { MapPanel, mapColors } from './MapPanel.tsx'
 import { OpenGoogle, type RouteActions } from './Routes.tsx'
 import { duration, formatDate, km, pointName, sum, tripRoutes, type Route, type Status, type Trip } from './model.ts'
-import { Cover, Empty, Field, Modal, PageTitle, StatusPicker } from './ui.tsx'
+import { ActionMenu, Cover, Empty, Field, Modal, PageTitle, StatusPicker } from './ui.tsx'
 
 export function TripLibrary({ trips, routes, add, view, edit, remove, setStatus }: {
   trips: Trip[]; routes: Route[]; add: () => void; view: (trip: Trip) => void; edit: (trip: Trip) => void; remove: (trip: Trip) => void
@@ -18,21 +18,18 @@ export function TripLibrary({ trips, routes, add, view, edit, remove, setStatus 
       return <article className="trip-card panel" key={trip.id}>
         <button className="cover-button" aria-label={`Ver ${trip.name}`} onClick={() => view(trip)}><Cover src={trip.cover} kind="trip" /></button>
         <div className="trip-card-body">
-          <div className="section-line">
+          <div className="section-line trip-card-heading">
             <button className="text-button route-name" onClick={() => view(trip)}>{trip.name}</button>
             <StatusPicker status={trip.status} label={`Estado da viagem ${trip.name}`} onChange={status => setStatus(trip, status)} />
+            <ActionMenu label={`Ações de ${trip.name}`}>
+              <button type="button" onClick={() => edit(trip)} aria-label={`Editar viagem ${trip.name}`}><Pencil size={16} /> Editar viagem</button>
+              <button type="button" className="danger-text" onClick={() => remove(trip)}
+                aria-label={`Eliminar viagem ${trip.name}`}><Trash2 size={16} /> Eliminar viagem</button>
+            </ActionMenu>
           </div>
           {trip.destination && <p><MapPin size={15} />{trip.destination}</p>}
           {(trip.start || trip.end) && <p><CalendarDays size={15} />{[trip.start, trip.end].filter(Boolean).map(formatDate).join(' – ')}</p>}
           <p><RouteIcon size={15} />{legs.length} {legs.length === 1 ? 'trajeto' : 'trajetos'} · {km(legs.some(leg => leg.distance !== undefined) ? sum(legs, 'distance') : undefined)}</p>
-          <div className="actions trip-edit">
-            <button className="button secondary small" onClick={() => edit(trip)} aria-label={`Editar viagem ${trip.name}`}>
-              <Pencil size={15} /> Editar viagem
-            </button>
-            <button className="button secondary small danger-text" onClick={() => remove(trip)} aria-label={`Eliminar viagem ${trip.name}`}>
-              <Trash2 size={15} /> Eliminar
-            </button>
-          </div>
         </div>
       </article>
     })}</div> : <div className="panel"><Empty icon={<Luggage size={24} />} title="Ainda não tens viagens"
@@ -80,8 +77,8 @@ function AddSavedRoute({ available, add, close }: {
   </Modal>
 }
 
-export function TripDetail({ trip, routes, actions, mapsEnabled, add, addExisting, edit, remove, reorder, setStatus }: {
-  trip: Trip; routes: Route[]; actions: RouteActions; mapsEnabled: boolean; add: () => void
+export function TripDetail({ trip, routes, actions, mapsEnabled, addExisting, edit, remove, reorder, setStatus }: {
+  trip: Trip; routes: Route[]; actions: RouteActions; mapsEnabled: boolean
   addExisting: (route: Route) => Promise<void>
   edit: () => void; remove: () => void; reorder: (routes: Route[]) => void
   setStatus: (trip: Trip, status: Status) => Promise<void>
@@ -102,11 +99,10 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, add, addExistin
   const recorded = (field: 'distance' | 'duration' | 'stops') =>
     legs.some(leg => leg[field] !== undefined) ? sum(legs, field) : undefined
   return <>
-    <PageTitle title={trip.name} detail={trip.destination} actions={<>
-      <button className="button secondary" onClick={edit}><Pencil size={17} /> Editar viagem</button>
-      <button className="button secondary danger-text" onClick={remove}><Trash2 size={17} /> Eliminar</button>
-      <button className="button primary" onClick={add}><Plus size={18} /> Novo trajeto</button>
-    </>} />
+    <PageTitle title={trip.name} detail={trip.destination} actions={<ActionMenu label={`Ações de ${trip.name}`}>
+      <button type="button" onClick={edit}><Pencil size={16} /> Editar viagem</button>
+      <button type="button" className="danger-text" onClick={remove}><Trash2 size={16} /> Eliminar viagem</button>
+    </ActionMenu>} />
     <section className="panel details-panel">
       {trip.cover && <div className="trip-detail-cover"><Cover src={trip.cover} kind="trip" /></div>}
       <StatusPicker status={trip.status} label={`Estado da viagem ${trip.name}`} onChange={status => setStatus(trip, status)} />

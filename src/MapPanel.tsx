@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { LocateFixed, MapPin, Maximize, Minimize, Minus, Plus, Route as RouteIcon } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { Layers, LocateFixed, MapPin, Maximize, Minimize, Minus, Plus, Route as RouteIcon } from 'lucide-react'
 import { browserKey, loadMaps, type Computed } from './google.ts'
 import { currentOpenRoute, openRouteFingerprint, type Coords, type Route } from './model.ts'
 import { needsRoadCalculation, openRouteKey } from './openrouteservice.ts'
 
 export const mapColors = ['#0b9d83', '#5177d7', '#9b5bca', '#b96d18', '#ce5572', '#38862e']
+const homeMapColors = ['#d76210', '#748a9e', '#92766a', '#7c829b', '#6d958a', '#a2758d']
 type Pin = Coords & { label: string; color: string; text: string }
 type Line = { points: Coords[]; color: string; schematic: boolean }
 type MapData = { lines: Line[]; pins: Pin[]; points: Coords[] }
@@ -22,10 +23,10 @@ function pinchPosition(touches: TouchList, canvas: HTMLCanvasElement) {
   }
 }
 
-function getData(routes: Route[], calculated?: Computed): MapData {
+function getData(routes: Route[], calculated?: Computed, colors = mapColors): MapData {
   const lines: Line[] = [], pins: Pin[] = []
   for (const [routeIndex, route] of routes.entries()) {
-    const color = mapColors[routeIndex % mapColors.length]
+    const color = colors[routeIndex % colors.length]
     const routePoints = [route.origin, ...route.waypoints, route.destination]
     const result = routes.length === 1 ? calculated : undefined
     const estimate = currentOpenRoute(route)
@@ -228,21 +229,23 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview }: {
   </>
 }
 
-export function MapPanel({ routes, calculated, located, enabled, fullscreen = true, preview, onCalculate, autoCalculate = false }: {
+export function MapPanel({ routes, calculated, located, enabled, fullscreen = true, preview, onCalculate, autoCalculate = false, home }: {
   routes: Route[]; calculated?: Computed; located?: Coords & { label: string }; enabled: boolean; fullscreen?: boolean
   preview?: { label: string; open: () => void }
   onCalculate?: (routes: Route[]) => Promise<void>
   autoCalculate?: boolean
+  home?: { details?: ReactNode }
 }) {
+  const colors = home ? homeMapColors : mapColors
   const data = useMemo(() => {
-    const data = getData(routes, calculated)
+    const data = getData(routes, calculated, colors)
     if (located) {
       data.pins.push({ ...located, color: '#1468bc', text: '•' })
       data.points.push(located)
     }
     return data
-  }, [routes, calculated, located])
-  const offline = useMemo(() => calculated || located ? getData(routes) : data, [routes, calculated, located, data])
+  }, [routes, calculated, located, colors])
+  const offline = useMemo(() => calculated || located ? getData(routes, undefined, colors) : data, [routes, calculated, located, data, colors])
   const ref = useRef<HTMLDivElement>(null)
   const map = useRef<google.maps.Map | null>(null)
   const overlays = useRef<(google.maps.Marker | google.maps.Polyline)[]>([])
@@ -361,16 +364,20 @@ export function MapPanel({ routes, calculated, located, enabled, fullscreen = tr
       {!preview && showsOpenRoute && 'Map data '}© OpenStreetMap contributors
     </a>
   </div>
-  return <><div className={`map-frame ${expanded ? 'map-expanded' : ''} ${preview ? 'map-card-preview' : ''}`}>
+  return <><div className={`map-frame ${expanded ? 'map-expanded' : ''} ${preview ? 'map-card-preview' : ''} ${home ? 'map-home' : ''}`}>
     <div ref={ref} className={`google-map ${googleVisible ? '' : 'map-hidden'}`} aria-label="Mapa Google interativo" />
     {!googleVisible && <OfflineMap data={offline} camera={camera} setCamera={setCamera} tilesEnabled={streetTiles} preview={!!preview} />}
+    {home && <div className="map-home-heading"><Layers size={16} /> Mapa dos trajetos</div>}
     {!preview && <div className="map-context">
       {googleVisible ? 'Mapa Google' : offline.lines.some(line => line.schematic) ? 'Traçado esquemático' :
         showsOpenRoute ? 'Traçado calculado' : offline.lines.length ? 'Traçado guardado' : offline.points.length ? 'Pontos guardados' :
           error || (load ? 'A carregar o mapa…' : 'Sem mapa online')}
       {!googleVisible && offline.points.length > 0 && error && <small>{error}</small>}
     </div>}
-    {!googleVisible && !offline.points.length && !load && <div className="map-blank">Os pontos com coordenadas próprias aparecem aqui.</div>}
+    {!googleVisible && !offline.points.length && !load && <div className="map-blank">{home
+      ? 'Os trajetos com coordenadas ou traçado guardado aparecem aqui.'
+      : 'Os pontos com coordenadas próprias aparecem aqui.'}</div>}
+    {!!offline.points.length && home?.details}
     {preview && <button type="button" className="map-preview-button" aria-label={preview.label} onClick={preview.open}>
       <span className="map-preview-pin" aria-hidden="true"><MapPin size={14} /></span>
     </button>}

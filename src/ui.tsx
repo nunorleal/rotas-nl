@@ -1,5 +1,5 @@
 import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { Bike, CarFront, ChevronDown, Compass, BriefcaseBusiness, Footprints, MapPin, Flag, Palmtree, X, ImagePlus, Plus, MapPinned, Mountain } from 'lucide-react'
+import { Bike, CarFront, ChevronDown, Compass, Ellipsis, BriefcaseBusiness, Footprints, MapPin, Flag, Palmtree, X, ImagePlus, Plus, MapPinned, Mountain } from 'lucide-react'
 import { statuses, type Category, type CategoryIcon, type Status } from './model.ts'
 import { readPhoto } from './transfer.ts'
 import { version } from '../package.json'
@@ -31,6 +31,57 @@ export function Modal({ title, subtitle, children, close, wide = false }: {
     </div>
     {children}
   </dialog>
+}
+
+export function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
+  const menuRef = useRef<HTMLDetailsElement>(null)
+  const [open, setOpen] = useState(false)
+  const [placement, setPlacement] = useState({ above: false, height: 360, shift: 0 })
+  useEffect(() => {
+    if (!open) return
+    const position = () => {
+      const menu = menuRef.current
+      if (!menu) return
+      const { top, bottom, right } = menu.getBoundingClientRect()
+      const footer = document.querySelector('.bottom-nav')?.getBoundingClientRect()
+      const header = document.querySelector('.topbar')?.getBoundingClientRect()
+      const below = (footer?.height ? footer.top : window.innerHeight) - bottom - 12
+      const above = top - (header?.bottom ?? 0) - 12
+      const opensAbove = below < 320 && above > below
+      const shift = Math.max(0, Math.min(224, window.innerWidth - 24) + 12 - right)
+      setPlacement({ above: opensAbove, height: Math.max(80, Math.min(360, opensAbove ? above : below)), shift })
+    }
+    const closeOutside = (event: Event) => {
+      const menu = menuRef.current
+      if (menu && !event.composedPath().includes(menu)) menu.open = false
+    }
+    position()
+    document.addEventListener('pointerdown', closeOutside, true)
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, { passive: true })
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside, true)
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position)
+    }
+  }, [open])
+
+  return <details ref={menuRef} className="route-menu" onToggle={event => setOpen(event.currentTarget.open)} onKeyDown={event => {
+    if (event.key === 'Escape') { event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() }
+    if (event.key === 'Tab') {
+      const menu = event.currentTarget
+      requestAnimationFrame(() => { if (!menu.contains(document.activeElement)) menu.open = false })
+    }
+  }}>
+    <summary className="icon-button" aria-label={label}><Ellipsis size={20} /></summary>
+    <div className={placement.above ? 'dropdown dropdown-above' : 'dropdown'} style={{ maxHeight: placement.height, right: -placement.shift }}
+      onClick={event => {
+        const action = (event.target as Element).closest('button:not(:disabled), a[href]')
+        if (!action) return
+        const menu = menuRef.current
+        if (menu) { menu.open = false; menu.querySelector('summary')?.focus() }
+      }}>{children}</div>
+  </details>
 }
 
 export function ConfirmDeletion({ title, description, onConfirm, close }: {

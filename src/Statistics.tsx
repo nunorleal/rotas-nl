@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Activity, ChartColumnIncreasing, Clock3, Flag, Route as RouteIcon } from 'lucide-react'
+import { ChartColumnIncreasing } from 'lucide-react'
 import { duration, km, sum, totals, type Category, type Route, type Trip } from './model.ts'
 import { emptyFilters, passesFilters, RouteFilters } from './Routes.tsx'
 import { Empty, Field, PageTitle } from './ui.tsx'
@@ -55,12 +55,12 @@ export function Statistics({ routes, categories, trips }: { routes: Route[]; cat
     </div>
     <div className="stats-summary">
       {[
-        ['Distância média', measured.length ? km(sum(measured, 'distance') / measured.length) : '—', <Activity size={20} />, 'teal'],
-        ['Trajeto mais longo', longest ? km(longest.distance) + ' · ' + longest.name : '—', <RouteIcon size={20} />, 'blue'],
-        ['Viagens realizadas', doneTrips.length, <Flag size={20} />, 'green'],
-        ['Tempo total', duration(total.time), <Clock3 size={20} />, 'lavender'],
-      ].map(([label, value, icon, tone]) => <div className="panel summary-card" key={String(label)}>
-        <span className={`stat-icon tone-${tone}`}>{icon}</span><strong>{value}</strong><span className="stat-label">{label}</span>
+        ['Distância média', measured.length ? km(sum(measured, 'distance') / measured.length) : '—'],
+        ['Trajeto mais longo', longest ? km(longest.distance) + ' · ' + longest.name : '—'],
+        ['Viagens realizadas', doneTrips.length],
+        ['Tempo total', duration(total.time)],
+      ].map(([label, value]) => <div className="summary-card" key={String(label)}>
+        <strong>{value}</strong><span className="stat-label">{label}</span>
       </div>)}
     </div>
     {filtered.length ? <div className="chart-grid">
