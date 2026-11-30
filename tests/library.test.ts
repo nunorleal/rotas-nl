@@ -127,6 +127,31 @@ test('calcula distância, duração e traçado por estrada e invalida a estimati
   await assert.rejects(calculateOpenRoute({ ...route, destination: newPoint('C') }, 'teste'), /coordenadas/)
   assert.equal(request.mock.callCount(), 1)
 })
+test('repete o cálculo de carro quando o ponto do aeroporto fica longe da estrada', async t => {
+  const points = parseDirections(new URL('https://www.google.com/maps/dir/Aeroporto+de+Zurique,+Suíça/Feldbergblick+Apartment,+Talweg+1,+79853+Lenzkirch,+Alemanha/@47.6625919,8.0483705,10z/data=!4m16!4m15!1m5!1m1!1s0x479075424052757d:0xc66b77d646887658!2m2!1d8.5508599!2d47.4617142!1m5!1m1!1s0x4790f38d94e1ec9b:0xf91eb330b1572b47!2m2!1d8.2311792!2d47.8734931!2m1!2b1!3e0?entry=ttu'))
+  const route = {
+    ...newRoute(), mode: 'driving' as const, tolls: true,
+    origin: newPoint(points.origin, points.coordinates?.[0]),
+    destination: newPoint(points.destination, points.coordinates?.[1]),
+  }
+  const coordinates = [[8.5508599, 47.4617142], [8.2311792, 47.8734931]]
+  const body = { coordinates, units: 'm', options: { avoid_features: ['tollways'] } }
+  const fetchMock = t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    assert.deepEqual(JSON.parse(String(init.body)), { ...body, radiuses: [1000] })
+    return Response.json({ features: [{
+      geometry: { type: 'LineString', coordinates },
+      properties: { summary: { distance: 72000, duration: 5400 }, segments: [{ distance: 72000, duration: 5400 }] },
+    }] })
+  })
+  fetchMock.mock.mockImplementationOnce(async (_url: string, init: RequestInit) => {
+    assert.deepEqual(JSON.parse(String(init.body)), body)
+    return Response.json({ error: { code: 2010 } }, { status: 404 })
+  })
+  const estimate = await calculateOpenRoute(route, 'teste')
+  assert.equal(fetchMock.mock.callCount(), 2)
+  assert.equal(estimate.distance, 72)
+  assert.equal(estimate.duration, 90)
+})
 test('constrói links universais dentro dos limites sem omitir pontos', () => {
   const link = directionsUrl('Lisboa', 'Braga', ['Santarém', 'Viseu', 'Porto'], 'driving', ['tolls'])
   assert.equal(new URL(link).searchParams.get('waypoints'), 'Santarém|Viseu|Porto')

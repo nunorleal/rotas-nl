@@ -45,6 +45,13 @@ type Measure = { distance?: unknown; duration?: unknown }
 type Feature = { geometry?: { type?: string; coordinates?: unknown[] }; properties?: { summary?: Measure; segments?: Measure[] } }
 
 const pending = new Map<string, Promise<OpenRouteEstimate>>()
+const pointNotFound = 2010
+const widerRoadSearchMetres = 1000
+
+async function roadErrorCode(response: Response): Promise<number | undefined> {
+  const body = await response.json().catch(() => undefined) as { error?: { code?: number } } | undefined
+  return body?.error?.code
+}
 
 export async function calculateOpenRoute(route: Route, key: string): Promise<OpenRouteEstimate> {
   const profile = profiles[route.mode]
@@ -63,13 +70,24 @@ export async function calculateOpenRoute(route: Route, key: string): Promise<Ope
   const previous = pending.get(pendingKey)
   if (previous) return previous
   const request = (async () => {
-    const response = await fetch('https://api.heigit.org/openrouteservice/v2/directions/' + profile + '/geojson', {
-      method: 'POST', signal: AbortSignal.timeout(20000), credentials: 'omit', referrerPolicy: 'no-referrer',
+    const signal = AbortSignal.timeout(20000)
+    const body = { coordinates, units: 'm', ...(avoids.length ? { options: { avoid_features: avoids } } : {}) }
+    const directions = (payload: typeof body & { radiuses?: number[] }) => fetch('https://api.heigit.org/openrouteservice/v2/directions/' + profile + '/geojson', {
+      method: 'POST', signal, credentials: 'omit', referrerPolicy: 'no-referrer',
       redirect: 'error', headers: { Authorization: key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ coordinates, units: 'm', ...(avoids.length ? { options: { avoid_features: avoids } } : {}) }),
+      body: JSON.stringify(payload),
     }).catch(() => { throw new Error('Não foi possível ligar ao openrouteservice. Tenta novamente.') })
+
+    let response = await directions(body)
+    let code = response.status === 404 ? await roadErrorCode(response) : undefined
+    if (code === pointNotFound && profile === 'driving-car') {
+      response = await directions({ ...body, radiuses: [widerRoadSearchMetres] })
+      code = response.status === 404 ? await roadErrorCode(response) : undefined
+    }
     if (response.status === 401 || response.status === 403) throw new Error('Confirma a chave e o limite disponível na conta HeiGIT.')
     if (response.status === 429) throw new Error('O limite de pedidos do openrouteservice foi atingido.')
+    if (code === pointNotFound) throw new Error('O openrouteservice não encontrou uma estrada acessível perto de um dos pontos. Experimenta escolher um acesso pela estrada ou preencher a distância e a duração em «Distância e tempo».')
+    if (code === 2009) throw new Error('O openrouteservice não encontrou um percurso por estrada entre estes pontos com as preferências selecionadas.')
     if (!response.ok) throw new Error('O openrouteservice não conseguiu calcular este trajeto. Revê os pontos e as preferências.')
 
     const { features } = await response.json() as { features?: Feature[] }
