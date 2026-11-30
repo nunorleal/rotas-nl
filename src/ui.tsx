@@ -1,5 +1,5 @@
 import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { Bike, CarFront, ChevronDown, Compass, Ellipsis, BriefcaseBusiness, Footprints, MapPin, Flag, Palmtree, X, ImagePlus, Plus, MapPinned, Mountain } from 'lucide-react'
+import { Bike, CarFront, Compass, Ellipsis, BriefcaseBusiness, Footprints, MapPin, Flag, Palmtree, X, ImagePlus, Plus, MapPinned, Mountain } from 'lucide-react'
 import { statuses, type Category, type CategoryIcon, type Status } from './model.ts'
 import { readPhoto } from './transfer.ts'
 import { version } from '../package.json'
@@ -166,7 +166,6 @@ export function StatusPicker({ status, label, onChange }: {
     }}>
       {statuses.map(status => <option key={status}>{status}</option>)}
     </select>
-    <ChevronDown aria-hidden="true" size={13} />
   </span>
 }
 export function CategoryTag({ category }: { category?: Category }) {

@@ -186,9 +186,9 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
   font-weight: 650; white-space: nowrap; }
 .category-tag, .tag-neutral { color: var(--secondary); background: var(--surface-soft); }
 .tag-blue { color: #254a8b; background: #e7eefc; }.tag-gold { color: #784e10; background: #f9ebd3; }.tag-green { color: #286238; background: #e0f1e3; }
-.status-picker { position: relative; display: inline-flex; border-radius: 99px; }
-.status-picker > select { min-height: 30px; padding-inline: 9px 24px; border: 0; background: transparent; color: inherit; cursor: pointer; }
-.status-picker > svg { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.status-picker { display: inline-flex; border-radius: 99px; }
+.status-picker > select { min-height: 30px; padding-inline: 11px; border: 0; background: transparent; color: inherit;
+  cursor: pointer; text-align: center; text-align-last: center; }
 .google-button { justify-content: flex-start; min-width: 0; }
 .route-menu { position: relative; flex: none; }
 .route-menu summary { list-style-type: none; }
