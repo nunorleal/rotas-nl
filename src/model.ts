@@ -35,6 +35,8 @@ export type Route = Entity & {
   categoryId: string
   tripId: string
   stage: string
+  removedTrip?: { id: string; stage: string }
+  removedCategory?: string
   position: number
   notes: string
   favorite: boolean
@@ -209,8 +211,9 @@ export function totals(routes: Route[]) {
   }
 }
 export function duplicateRoute(route: Route): Route {
+  const { removedTrip, removedCategory, ...source } = route
   return {
-    ...route, ...createEntity(), name: `${route.name} (cópia)`, position: Date.now(),
+    ...source, ...createEntity(), name: `${route.name} (cópia)`, position: Date.now(),
     completed: '', lastOpened: undefined, status: 'Por planear',
     origin: { ...route.origin, id: crypto.randomUUID() },
     destination: { ...route.destination, id: crypto.randomUUID() },

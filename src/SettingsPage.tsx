@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { isAuthApiError, type Session } from '@supabase/supabase-js'
-import { Cloud, CloudOff, Download, FileDown, FileUp, KeyRound, Mail, Monitor, Moon, Pencil, Plus, RefreshCcw, Smartphone, Sun, Tags, Trash2 } from 'lucide-react'
+import { Cloud, CloudOff, Download, FileDown, FileUp, KeyRound, Mail, Monitor, Moon, Pencil, Plus, RefreshCcw, Smartphone, Sun, Tags, Trash2, Undo2 } from 'lucide-react'
 import { browserKey, canResolveShortLinks, hasServerFunctions } from './google.ts'
 import { emailAccessCredentials } from './links.ts'
-import type { Category, Settings } from './model.ts'
+import { formatDate, type Category, type Settings } from './model.ts'
+import type { RecoverableKind } from './storage.ts'
 import { heiGitAccount, openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
 import { cloud, useLibrary } from './useLibrary.ts'
 import { categoryGlyphs, Field, PageTitle } from './ui.tsx'
@@ -25,6 +26,30 @@ function SettingsSection({ title, icon, text, children }: { title: string; icon:
     {children}
   </section>
 }
+const deletedTypes: { kind: RecoverableKind; label: string }[] = [
+  { kind: 'routes', label: 'Trajeto' }, { kind: 'trips', label: 'Viagem' }, { kind: 'categories', label: 'Categoria' },
+]
+
+function RecentlyDeleted({ library, notify }: {
+  library: ReturnType<typeof useLibrary>; notify: (message: string, error?: boolean) => void
+}) {
+  const [restoring, setRestoring] = useState(false)
+  const items = deletedTypes.flatMap(({ kind, label }) => library.library[kind].filter(item => item.deleted)
+    .map(item => ({ kind, label, item }))).sort((a, b) => b.item.updatedAt.localeCompare(a.item.updatedAt))
+  return <SettingsSection title="Itens eliminados" icon={<Trash2 size={19} />}>
+    {items.length ? <ul className="deleted-items">{items.map(({ kind, label, item }) =>
+      <li key={kind + '/' + item.id}>
+        <div><strong>{item.name}</strong><small>{label} · {formatDate(item.updatedAt)}</small></div>
+        <button type="button" className="button secondary small" aria-label={`Restaurar ${item.name}`} disabled={restoring} onClick={async () => {
+          setRestoring(true)
+          try { await library.restoreItem(kind, item.id); notify('Eliminação desfeita.') }
+          catch (error) { notify(error instanceof Error ? error.message : 'Não foi possível restaurar o registo.', true) }
+          finally { setRestoring(false) }
+        }}><Undo2 size={16} /> Restaurar</button>
+      </li>)}</ul> : <p className="form-hint">Ainda não há itens eliminados.</p>}
+  </SettingsSection>
+}
+
 export function SettingsPage({ settings, onSettings, session, library, categories, addCategory, editCategory, removeCategory,
   exportBackup, restoreBackup, importFile, notify, cachedAccount, closeCachedLibrary, accessLinkError }: {
   settings: Settings; onSettings: (patch: Partial<Settings>) => void; session: Session | null
@@ -315,6 +340,8 @@ export function SettingsPage({ settings, onSettings, session, library, categorie
           }}>Remover chave</button>}
         </div>
       </SettingsSection>
+
+      <RecentlyDeleted library={library} notify={notify} />
 
       <SettingsSection title="Importação e cópias de segurança" icon={<Download size={19} />} text="Importa ficheiros de navegação ou guarda uma cópia da biblioteca.">
         <div className="actions">

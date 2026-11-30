@@ -14,6 +14,7 @@ import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, k
   type Category, type Route, type Settings, type Status, type Trip } from './model.ts'
 import { download, exportCsv, exportRoute, importGeo, readBackup } from './transfer.ts'
 import { calculateOpenRoute, needsRoadCalculation, openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
+import type { RecoverableKind } from './storage.ts'
 
 const navigation = [
   { key: 'inicio', label: 'Início', icon: House },
@@ -92,7 +93,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   const [location, setLocation] = useState(readPage)
   const [editor, setEditor] = useState<Editor>()
   const [deletion, setDeletion] = useState<{ title: string; description: string; confirm: () => Promise<void> }>()
-  const [toast, setToast] = useState<{ message: string; error: boolean }>()
+  const [toast, setToast] = useState<{ message: string; error: boolean; undo?: { kind: RecoverableKind; id: string } }>()
   const [mapSelected, setMapSelected] = useState('')
   const mobileMenu = useRef<HTMLDetailsElement>(null)
   const [sidePreference, setSidePreference] = useState<boolean>()
@@ -146,7 +147,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   }, [settings.theme])
   useEffect(() => {
     if (!toast) return
-    const time = window.setTimeout(() => setToast(undefined), toast.error ? 9500 : 5000)
+    const time = window.setTimeout(() => setToast(undefined), toast.undo ? 15000 : toast.error ? 9500 : 5000)
     return () => window.clearTimeout(time)
   }, [toast])
 
@@ -178,9 +179,9 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       setDeletion({
         title: 'Eliminar trajeto', description: `Queres eliminar «${route.name}» da biblioteca?`,
         confirm: async () => {
-          await storage.patchRoute(route.id, { deleted: true })
+          await storage.removeItem('routes', route.id)
           if (id === route.id) go('trajetos')
-          notify('Trajeto eliminado.')
+          setToast({ message: 'Trajeto eliminado.', error: false, undo: { kind: 'routes', id: route.id } })
         },
       })
     },
@@ -217,9 +218,9 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     setDeletion({
       title: 'Eliminar viagem', description: `Queres eliminar «${trip.name}»? Os trajetos ficam na tua biblioteca.`,
       confirm: async () => {
-        await storage.removeGroup('trips', trip.id)
+        await storage.removeItem('trips', trip.id)
         if (id === trip.id) go('viagens')
-        notify('Viagem eliminada.')
+        setToast({ message: 'Viagem eliminada.', error: false, undo: { kind: 'trips', id: trip.id } })
       },
     })
   }
@@ -227,8 +228,8 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     setDeletion({
       title: 'Eliminar categoria', description: `Queres eliminar «${category.name}»? Os trajetos ficam na tua biblioteca.`,
       confirm: async () => {
-        await storage.removeGroup('categories', category.id)
-        notify('Categoria eliminada.')
+        await storage.removeItem('categories', category.id)
+        setToast({ message: 'Categoria eliminada.', error: false, undo: { kind: 'categories', id: category.id } })
       },
     })
   }
@@ -317,6 +318,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
 
   const close = () => setEditor(undefined)
   const detailed = !!(route || trip)
+  const undo = toast?.undo
   return <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''} ${page === 'inicio' ? 'app-home' : ''}`}>
     <a href="#main" className="skip-link" onClick={event => { event.preventDefault(); document.getElementById('main')?.focus() }}>Saltar para o conteúdo</a>
     <aside className="sidebar">
@@ -391,6 +393,10 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       onConfirm={deletion.confirm} close={() => setDeletion(undefined)} />}
     {toast && <div className={`toast ${toast.error ? 'toast-error' : ''}`} role={toast.error ? 'alert' : 'status'}>
       {toast.error ? <CircleHelp size={19} /> : <MapPinned size={19} />}<span>{toast.message}</span>
+      {undo && <button type="button" className="button secondary small" onClick={() => {
+        setToast(undefined)
+        void persist('Eliminação desfeita.', storage.restoreItem(undo.kind, undo.id))
+      }}>Desfazer</button>}
       <button className="icon-button" aria-label="Fechar mensagem" onClick={() => setToast(undefined)}><X size={16} /></button>
     </div>}
   </div>

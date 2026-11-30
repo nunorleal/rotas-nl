@@ -1,10 +1,11 @@
-import { blankLibrary, kinds, type Entity, type Kind, type Library } from './model.ts'
+import { blankLibrary, defaultCategories, kinds, type Entity, type Kind, type Library } from './model.ts'
 
 export type RecordValue = Entity & Record<string, unknown>
 export type CloudRow = { id: string; revision: number; mutation: string; payload: RecordValue }
 export type Entry = { kind: Kind; value: RecordValue; revision: number; mutation?: string; conflict?: CloudRow }
 export type Change = { kind: Kind; value: Entity }
 export type State = Record<string, Entry>
+export type RecoverableKind = Exclude<Kind, 'user_settings'>
 
 let database: Promise<IDBDatabase> | undefined
 function openDatabase() {
@@ -57,13 +58,72 @@ export function saveChanges(state: State, changes: Change[], sync: boolean) {
   const stamp = new Date().toISOString()
   for (const { kind, value } of changes) {
     const key = entryKey(kind, value.id)
+    const record: RecordValue = { ...value, updatedAt: stamp }
+    if (kind === 'routes') {
+      if (record.tripId) delete record.removedTrip
+      if (record.categoryId) delete record.removedCategory
+    }
     state[key] = {
-      kind, value: { ...value, updatedAt: stamp } as RecordValue,
+      kind, value: record,
       revision: state[key]?.revision ?? 0,
       mutation: sync ? crypto.randomUUID() : undefined,
       conflict: state[key]?.conflict,
     }
   }
+}
+
+export function deleteItem(state: State, kind: RecoverableKind, id: string, sync: boolean) {
+  const current = state[entryKey(kind, id)]?.value ??
+    (kind === 'categories' ? defaultCategories.find(category => category.id === id) : undefined)
+  if (!current || current.deleted) throw new Error('O registo já não está disponível.')
+  const deleted: RecordValue = { ...current, deleted: true }
+  const changes: Change[] = [{ kind, value: deleted }]
+  if (kind !== 'routes') {
+    const association = kind === 'trips' ? 'tripId' : 'categoryId'
+    for (const entry of Object.values(state)) {
+      const route = entry.value
+      if (entry.kind !== 'routes' || route.deleted || route[association] !== id) continue
+      const patch = kind === 'trips'
+        ? { tripId: '', stage: '', removedTrip: { id, stage: route.stage } }
+        : { categoryId: '', removedCategory: id }
+      changes.push({ kind: 'routes', value: { ...route, ...patch } })
+    }
+  }
+  saveChanges(state, changes, sync)
+}
+
+export function recoverItem(state: State, kind: RecoverableKind, id: string, sync: boolean) {
+  const current = state[entryKey(kind, id)]?.value
+  if (!current?.deleted) throw new Error('O registo já está ativo ou deixou de estar disponível.')
+  const restored: RecordValue = { ...current, deleted: false }
+  const changes: Change[] = [{ kind, value: restored }]
+  if (kind === 'routes') {
+    const trip = typeof restored.tripId === 'string' && state[entryKey('trips', restored.tripId)]?.value
+    if (restored.tripId && (!trip || trip.deleted)) {
+      Object.assign(restored, { tripId: '', stage: '', removedTrip: { id: restored.tripId, stage: restored.stage } })
+    }
+    const category = typeof restored.categoryId === 'string' &&
+      (state[entryKey('categories', restored.categoryId)]?.value ?? defaultCategories.find(item => item.id === restored.categoryId))
+    if (restored.categoryId && (!category || category.deleted)) {
+      Object.assign(restored, { categoryId: '', removedCategory: restored.categoryId })
+    }
+  } else {
+    for (const entry of Object.values(state)) {
+      if (entry.kind !== 'routes') continue
+      const route = entry.value
+      if (kind === 'trips' && !route.tripId && route.removedTrip && typeof route.removedTrip === 'object' &&
+        'id' in route.removedTrip && route.removedTrip.id === id) {
+        const stage = 'stage' in route.removedTrip && typeof route.removedTrip.stage === 'string' ? route.removedTrip.stage : ''
+        const value: RecordValue = { ...route, tripId: id, stage }
+        changes.push({ kind: 'routes', value })
+      }
+      if (kind === 'categories' && !route.categoryId && route.removedCategory === id) {
+        const value: RecordValue = { ...route, categoryId: id }
+        changes.push({ kind: 'routes', value })
+      }
+    }
+  }
+  saveChanges(state, changes, sync)
 }
 
 export function receiveCloud(state: State, kind: Kind, row: CloudRow, sentMutation?: string, accepted = false) {

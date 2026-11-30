@@ -318,6 +318,12 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .category-list li { display: flex; align-items: center; gap: 5px; min-height: 42px; border-bottom: 1px solid var(--border); padding: 3px 0; font-size: .9rem; }
 .category-list li strong { flex: 1; overflow-wrap: anywhere; }
 .category-dot { width: 28px; display: grid; place-content: center; }
+.deleted-items { display: grid; list-style: none; padding: 0; margin: 0; }
+.deleted-items li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; }
+.deleted-items li + li { border-top: 1px solid var(--border); }
+.deleted-items li > div { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.deleted-items small { color: var(--muted); }
+.deleted-items .button { flex: none; }
 .install-help { color: var(--secondary); list-style: disc; padding-left: 19px; margin: 0; font-size: .89rem; }
 .install-help li + li { margin-top: 5px; }
 .conflicts { display: grid; gap: 8px; }

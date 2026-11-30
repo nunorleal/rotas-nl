@@ -1,11 +1,40 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { directionsUrl, emailAccessCredentials, googleLink, parseDirections } from '../src/links.ts'
-import { clearStaleOpenRoute, createEntity, duplicateRoute, km, newPoint, newRoute, normalize, openUrl, recoverLinkCoordinates, totals, travelSummary, tripRoutes } from '../src/model.ts'
+import { clearStaleOpenRoute, createEntity, defaultCategories, duplicateRoute, km, newPoint, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, totals, travelSummary, tripRoutes } from '../src/model.ts'
 import { calculateOpenRoute } from '../src/openrouteservice.ts'
 import { resolveLink } from '../server/resolve.ts'
-import { entryKey, receiveCloud, saveChanges, type State, type RecordValue } from '../src/storage.ts'
+import { deleteItem, entryKey, receiveCloud, recoverItem, saveChanges, type State, type RecordValue } from '../src/storage.ts'
 import { csvCell, exportRoute, readBackup } from '../src/transfer.ts'
+
+test('recupera eliminações encadeadas e conserva as associações alteradas depois', () => {
+  const state: State = {}
+  const trip = newTrip()
+  const anotherTrip = newTrip()
+  const category = defaultCategories[0]
+  const first = { ...newRoute(), tripId: trip.id, stage: 'Dia 2', categoryId: category.id }
+  const second = { ...newRoute(), tripId: trip.id, stage: 'Dia 3' }
+  const route = (id: string) => state[entryKey('routes', id)].value
+  saveChanges(state, [{ kind: 'trips', value: trip }, { kind: 'trips', value: anotherTrip },
+    { kind: 'routes', value: first }, { kind: 'routes', value: second }], true)
+  deleteItem(state, 'routes', first.id, true)
+  deleteItem(state, 'trips', trip.id, true)
+  deleteItem(state, 'categories', category.id, true)
+  recoverItem(state, 'routes', first.id, true)
+  assert.equal(route(first.id).tripId, '')
+  assert.equal(route(first.id).categoryId, '')
+  const moved = { ...second, tripId: anotherTrip.id }
+  saveChanges(state, [{ kind: 'routes', value: moved }], true)
+  recoverItem(state, 'categories', category.id, true)
+  recoverItem(state, 'trips', trip.id, true)
+  assert.equal(route(first.id).deleted, false)
+  assert.equal(route(first.id).tripId, trip.id)
+  assert.equal(route(first.id).stage, 'Dia 2')
+  assert.equal(route(first.id).categoryId, category.id)
+  assert.equal(route(second.id).tripId, anotherTrip.id)
+  assert.equal(route(first.id).removedTrip, undefined)
+  assert.equal(route(first.id).removedCategory, undefined)
+})
 
 test('aceita apenas links de acesso do projeto Supabase configurado', () => {
   const project = 'https://project.supabase.co'
