@@ -2,7 +2,7 @@ name: Publicar Rotas NL no GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [redesign-premium]
   workflow_dispatch:
 
 permissions: {}
@@ -37,6 +37,7 @@ jobs:
           path: dist-pages
 
   deploy:
+    if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     needs: build
     permissions:

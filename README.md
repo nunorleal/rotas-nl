@@ -48,7 +48,7 @@ Cálculos, geocodificação e geometria obtidos através das APIs são apresenta
 
 ## Publicar no GitHub Pages
 
-Em **Settings → Pages → Source**, seleciona **GitHub Actions**. O fluxo de publicação compila a aplicação e publica apenas `dist-pages/` a cada atualização de `main`, em [nunorleal.github.io/rotas-nl](https://nunorleal.github.io/rotas-nl/). O site tem um endereço público.
+Em **Settings → Pages → Source**, seleciona **GitHub Actions**. O fluxo de publicação compila a aplicação e publica apenas `dist-pages/` a cada atualização da branch predefinida `redesign-premium`, em [nunorleal.github.io/rotas-nl](https://nunorleal.github.io/rotas-nl/). O site tem um endereço público.
 
 Para ativar a sincronização, aplica a migração Supabase e define `SUPABASE_URL` e `SUPABASE_PUBLISHABLE_KEY` nas variáveis do repositório em **Settings → Secrets and variables → Actions → Variables**. Adiciona `https://nunorleal.github.io/rotas-nl/` aos endereços de redirecionamento da autenticação no Supabase e executa novamente o fluxo de publicação.
 
