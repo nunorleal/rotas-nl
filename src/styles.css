@@ -249,15 +249,20 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .map-tools { top: 10px; }
 .map-zoom { flex-direction: column; bottom: 32px; }
 .map-tools .icon-button, .map-zoom .icon-button { background: var(--surface); border-color: var(--border); box-shadow: var(--shadow); }
-.map-home:not(.map-expanded) { height: clamp(385px,52vh,560px); }
+.home-cover { position: relative; min-width: 0; }
+.map-home:not(.map-expanded), .home-road-photo { height: clamp(385px,52vh,560px); }
+.home-road-photo { overflow: hidden; border-radius: var(--radius); background: var(--surface-soft); }
+.home-road-photo img { width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
 .map-home .map-tiles { filter: var(--terrain-filter); }
-.map-home-heading, .home-map-details, .map-home .map-tools, .map-home .map-zoom, .map-home .map-context {
+.home-view-picker, .home-map-details, .map-home .map-tools, .map-home .map-zoom, .map-home .map-context {
   border-radius: 11px; background: var(--glass); backdrop-filter: blur(14px) saturate(120%); box-shadow: var(--shadow);
 }
-.map-home-heading { position: absolute; top: 12px; left: 12px; padding: 8px 10px; display: flex; align-items: center;
-  gap: 7px; color: var(--ink); font-size: .84rem; font-weight: 800; }
-.map-home-heading svg, .home-map-details .route-metrics svg { color: var(--accent); }
-.map-home .map-context { top: 53px; left: 12px; font-size: .69rem; border: none; padding: 4px 7px; }
+.home-view-picker { position: absolute; z-index: 1; top: 12px; left: 12px; display: flex; align-items: center; width: min(220px,calc(100% - 76px)); }
+.home-view-picker > svg { position: absolute; left: 10px; color: var(--accent); pointer-events: none; }
+.home-view-picker select { width: 100%; padding-left: 34px; border: none; font-size: .84rem; font-weight: 750; text-overflow: ellipsis; }
+.map-home .map-context { top: 60px; left: 12px; font-size: .69rem; border: none; padding: 4px 7px; }
+.map-home.map-expanded .map-context { top: 12px; }
+.home-map-details .route-metrics svg { color: var(--accent); }
 .map-home .map-tools { top: 12px; right: 12px; }
 .map-home .map-zoom { top: 60px; right: 12px; bottom: auto; gap: 0; }
 .map-home .map-tools .icon-button, .map-home .map-zoom .icon-button { background: transparent; border: none; box-shadow: none; }
@@ -268,7 +273,6 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .home-map-route { font-size: 1.35rem; font-weight: 800; letter-spacing: -.045em; overflow-wrap: anywhere; line-height: 1.15; }
 .home-map-route svg { color: var(--accent); }
 .home-map-details p { font-size: .79rem; color: var(--muted); overflow-wrap: anywhere; }
-.home-map-details select { min-height: 32px; width: 100%; margin-top: 4px; font-size: .75rem; }
 .map-calculate, .map-select { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; color: var(--secondary); }
 .map-select { padding: 10px; margin: 0; }
 .map-select label { font-weight: 650; }
@@ -440,7 +444,7 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
   .dashboard-recent .collection-cards { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @media (hover: none) and (max-height: 540px) {
-  .map-home:not(.map-expanded) { height: max(285px,63vh); }
+  .map-home:not(.map-expanded), .home-road-photo { height: max(285px,63vh); }
 }
 @media (max-width: 385px) {
   .dashboard-recent .section-line { flex-wrap: wrap; }

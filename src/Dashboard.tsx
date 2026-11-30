@@ -1,9 +1,11 @@
 import { useState } from 'react'
-import { ArrowUpRight, CalendarDays, Clock3, Heart, Route as RouteIcon } from 'lucide-react'
+import { ArrowUpRight, CalendarDays, Clock3, Heart, Image, Layers, Route as RouteIcon } from 'lucide-react'
 import { MapPanel } from './MapPanel.tsx'
 import { currentOpenRoute, duration, formatDate, km, pointName, today, totals, type Category, type Route, type Settings, type Status, type Trip } from './model.ts'
 import { LayoutToggle, RouteCards, type RouteActions } from './Routes.tsx'
 import { Empty, StatusPicker } from './ui.tsx'
+
+const homeViewKey = 'rotas-nl-home-view'
 
 export function Dashboard({ routes, trips, categories, layout, onLayout, actions, openTrips, openRoutes, openFavorites, openTrip, addTrip, setTripStatus, mapsEnabled }: {
   routes: Route[]; trips: Trip[]; categories: Category[]; layout: Settings['layout']; onLayout: (value: Settings['layout']) => void
@@ -16,8 +18,12 @@ export function Dashboard({ routes, trips, categories, layout, onLayout, actions
   const recent = ordered.slice(0, 4)
   const mapped = ordered.filter(route => currentOpenRoute(route) || route.tracks.some(track => track.length > 1) ||
     [route.origin, ...route.waypoints, route.destination].some(point => point.coords))
-  const [mapRouteId, setMapRouteId] = useState('')
-  const selected = mapped.find(route => route.id === mapRouteId)
+  const [homeView, setHomeView] = useState(() => {
+    try { return localStorage.getItem(homeViewKey) === 'photo' ? 'photo' : '' }
+    catch { return '' }
+  })
+  const showPhoto = homeView === 'photo'
+  const selected = mapped.find(route => route.id === homeView)
   const featured = selected ?? mapped[0]
   const endpoints = featured ? [pointName(featured.origin), pointName(featured.destination)].filter(Boolean).join(' → ') : ''
   const next = trips.filter(trip => trip.start >= today() && trip.status !== 'Realizado').sort((a, b) => a.start.localeCompare(b.start)).slice(0, 4)
@@ -30,17 +36,29 @@ export function Dashboard({ routes, trips, categories, layout, onLayout, actions
     { label: 'Tempo de viagem', value: duration(time) },
   ]
   return <>
-    <section aria-label="Mapa dos trajetos">
-      <MapPanel key={selected?.id ?? 'all'} routes={selected ? [selected] : mapped} enabled={mapsEnabled} home={{ details: featured &&
+    <section className="home-cover" aria-label="Destaque do Início">
+      <div className="home-view-picker">
+        {showPhoto ? <Image size={16} aria-hidden="true" /> : <Layers size={16} aria-hidden="true" />}
+        <select aria-label="Destaque do Início" value={showPhoto ? 'photo' : selected?.id ?? ''} onChange={event => {
+          const value = event.target.value
+          setHomeView(value)
+          try { localStorage.setItem(homeViewKey, value === 'photo' ? 'photo' : 'map') }
+          catch { /* A escolha continua ativa nesta sessão. */ }
+        }}>
+          <option value="photo">Mota na estrada</option>
+          <option value="">Todos os trajetos</option>
+          {mapped.map(route => <option key={route.id} value={route.id}>{route.name}</option>)}
+        </select>
+      </div>
+      {showPhoto ? <div className="home-road-photo">
+        <img src={import.meta.env.BASE_URL + 'estrada.jpg'} alt="Vista de uma mota numa estrada junto ao rio" />
+      </div> : <MapPanel key={selected?.id ?? 'all'} routes={selected ? [selected] : mapped} enabled={mapsEnabled} home={{ details: featured &&
         <div className="home-map-details">
           <StatusPicker status={featured.status} label={`Estado no mapa de ${featured.name}`} onChange={status => actions.setStatus(featured, status)} />
           <button type="button" className="text-button home-map-route" onClick={() => actions.view(featured)}>{featured.name}<ArrowUpRight size={15} /></button>
           {endpoints && <p>{endpoints}</p>}
           <div className="route-metrics"><span><RouteIcon size={15} />{km(featured.distance)}</span><span><Clock3 size={15} />{duration(featured.duration)}</span></div>
-          {mapped.length > 1 && <select aria-label="Trajeto no mapa inicial" value={selected?.id ?? ''} onChange={event => setMapRouteId(event.target.value)}>
-            <option value="">Todos os trajetos</option>{mapped.map(route => <option key={route.id} value={route.id}>{route.name}</option>)}
-          </select>}
-        </div> }} />
+        </div> }} />}
     </section>
     <section className="dashboard-overview" aria-label="Atividade">
       <div className="summary-grid">{metrics.map(({ label, value, act }) => {
