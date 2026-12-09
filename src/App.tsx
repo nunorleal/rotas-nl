@@ -5,12 +5,13 @@ import { Dashboard } from './Dashboard.tsx'
 import { CategoryEditor, RouteEditor, TripEditor } from './Editors.tsx'
 import { MapPanel } from './MapPanel.tsx'
 import { OpenGoogle, RouteDetail, RouteLibrary, type RouteActions } from './Routes.tsx'
+import { SavedPoints, savedPointName } from './SavedPoints.tsx'
 import { SettingsPage } from './SettingsPage.tsx'
 import { Statistics } from './Statistics.tsx'
 import { TripDetail, TripLibrary } from './Trips.tsx'
 import { AppVersion, ConfirmDeletion, Empty, PageTitle } from './ui.tsx'
 import { cloud, useLibrary } from './useLibrary.ts'
-import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today,
+import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newPoint, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today,
   type Category, type Route, type Settings, type Status, type Trip } from './model.ts'
 import { download, exportCsv, exportRoute, importGeo, readBackup } from './transfer.ts'
 import { calculateOpenRoute, needsRoadCalculation, openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
@@ -21,6 +22,7 @@ const navigation = [
   { key: 'trajetos', label: 'Trajetos', icon: RouteIcon },
   { key: 'viagens', label: 'Viagens', icon: Luggage },
   { key: 'mapa', label: 'Mapa', icon: Map },
+  { key: 'pontos', label: 'Pontos guardados', icon: MapPinned },
   { key: 'estatisticas', label: 'Estatísticas', icon: ChartColumnIncreasing },
   { key: 'favoritos', label: 'Favoritos', icon: Heart },
   { key: 'definicoes', label: 'Definições', icon: Settings2 },
@@ -296,6 +298,27 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   else if (page === 'viagens') content = <TripLibrary trips={trips} routes={routes} add={addTrip} view={trip => go('viagens', trip.id)} setStatus={setTripStatus}
     edit={trip => setEditor({ kind: 'trip', value: trip, editing: true })} remove={removeTrip} />
   else if (page === 'estatisticas') content = <Statistics routes={routes} categories={categories} trips={trips} />
+  else if (page === 'pontos') content = <SavedPoints points={active(library.saved_points)} mapsEnabled={mapsEnabled}
+    save={async (points, expected) => {
+      if (expected !== undefined) await storage.saveChecked({ kind: 'saved_points', value: points[0] }, expected)
+      else await storage.save(...points.map(value => ({ kind: 'saved_points' as const, value })))
+      notify(points.length === 1 ? 'Ponto guardado.' : `${points.length} pontos guardados.`)
+    }}
+    remove={point => setDeletion({
+      title: 'Eliminar ponto', description: `Queres eliminar «${savedPointName(point)}» da biblioteca?`,
+      confirm: async () => {
+        await storage.removeItem('saved_points', point.id)
+        setToast({ message: 'Ponto eliminado.', error: false, undo: { kind: 'saved_points', id: point.id } })
+      },
+    })}
+    createRoute={points => {
+      const [origin, ...stops] = points.map(point => newPoint(savedPointName(point), point.coords))
+      const destination = stops.pop()
+      if (!destination) return
+      setEditor({ kind: 'route', editing: false, value: {
+        ...newRoute(), name: `${origin.label} – ${destination.label}`.slice(0, 180), origin, destination, waypoints: stops,
+      } })
+    }} />
   else if (page === 'mapa') {
     const selected = routes.find(route => route.id === mapSelected)
     const mapRoutes = selected ? [selected] : routes.filter(route => route.tracks.length ||

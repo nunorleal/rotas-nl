@@ -277,6 +277,19 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .map-select { padding: 10px; margin: 0; }
 .map-select label { font-weight: 650; }
 .overview-map .map-frame:not(.map-expanded) { height: min(66vh,690px); min-height: 340px; }
+.saved-points-map .map-frame:not(.map-expanded) { height: clamp(240px, 42vh, 460px); }
+.saved-points-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0 10px; }
+.saved-points-toolbar span, .saved-point small, .point-review p { color: var(--secondary); }
+.saved-point-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.saved-point { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 12px; }
+.saved-point-label { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.saved-point-label > div { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.saved-point-select { display: flex; align-items: center; gap: 6px; flex: none; cursor: pointer; min-height: 40px; }
+.saved-point-select span { color: var(--accent); font-variant-numeric: tabular-nums; }
+.saved-point-actions { margin-left: auto; }
+.point-review { display: grid; gap: 12px; min-width: 0; }
+.point-review .map-frame { height: clamp(160px, 28vh, 260px); }
+.point-review-list { display: grid; gap: 10px; }
 .trip-detail-cover .cover { height: clamp(140px,28vw,240px); border-radius: 11px; }
 .trip-stages > .section-line, .trip-stages > .section-line .actions { flex-wrap: wrap; }
 .trip-stages .map-frame:not(.map-expanded) { margin-bottom: 12px; }

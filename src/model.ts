@@ -53,11 +53,13 @@ export type Trip = Entity & {
   cover: string; notes: string; status: Status
 }
 export type Category = Entity & { name: string; color: string; icon: CategoryIcon }
+export type SavedPoint = Entity & { name: string; coords: Coords }
 export type Settings = Entity & { theme: 'system' | 'light' | 'dark'; layout: 'cards' | 'list'; mapsEnabled: boolean }
-export type Entities = { routes: Route; trips: Trip; categories: Category; user_settings: Settings }
+export type Entities = { routes: Route; trips: Trip; categories: Category; user_settings: Settings; saved_points: SavedPoint }
 export type Kind = keyof Entities
 export type Library = { [K in Kind]: Entities[K][] }
-export const kinds: Kind[] = ['trips', 'categories', 'routes', 'user_settings']
+export const cloudTables = ['trips', 'categories', 'routes', 'user_settings'] as const
+export const kinds: Kind[] = [...cloudTables, 'saved_points']
 
 const defaultId = (n: number) => '78551f20-3382-4e14-8dd4-' + String(n).padStart(12, '0')
 const epoch = '2000-01-01T00:00:00.000Z'
@@ -72,7 +74,7 @@ export const defaultCategories: Category[] = [
   { ...systemEntity(6), name: 'Bicicleta', color: '#a14d77', icon: 'cycle' },
   { ...systemEntity(7), name: 'Caminhada', color: '#82602a', icon: 'foot' },
 ]
-export const blankLibrary = (): Library => ({ routes: [], trips: [], categories: [], user_settings: [] })
+export const blankLibrary = (): Library => ({ routes: [], trips: [], categories: [], user_settings: [], saved_points: [] })
 export function createEntity(): Entity {
   const now = new Date().toISOString()
   return { id: crypto.randomUUID(), createdAt: now, updatedAt: now }

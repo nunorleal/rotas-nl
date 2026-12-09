@@ -1,4 +1,4 @@
-import { blankLibrary, defaultCategories, kinds, type Entity, type Kind, type Library } from './model.ts'
+import { blankLibrary, defaultCategories, defaultSettings, kinds, type Entity, type Kind, type Library } from './model.ts'
 
 export type RecordValue = Entity & Record<string, unknown>
 export type CloudRow = { id: string; revision: number; mutation: string; payload: RecordValue }
@@ -54,6 +54,15 @@ export async function updateState(account: string, edit: (state: State) => void)
 
 export const entryKey = (kind: Kind, id: string) => kind + '/' + id
 
+// Each point has its own cloud record and revision. Older clients see a
+// settings-shaped record and continue using only the default settings ID.
+export const cloudTable = (kind: Kind) => kind === 'saved_points' ? 'user_settings' : kind
+export function cloudPayload({ kind, value }: Entry): RecordValue {
+  if (kind !== 'saved_points') return value
+  const { theme, layout, mapsEnabled } = defaultSettings
+  return { ...value, theme, layout, mapsEnabled, recordType: 'saved_point' }
+}
+
 export function saveChanges(state: State, changes: Change[], sync: boolean) {
   const stamp = new Date().toISOString()
   for (const { kind, value } of changes) {
@@ -78,7 +87,7 @@ export function deleteItem(state: State, kind: RecoverableKind, id: string, sync
   if (!current || current.deleted) throw new Error('O registo já não está disponível.')
   const deleted: RecordValue = { ...current, deleted: true }
   const changes: Change[] = [{ kind, value: deleted }]
-  if (kind !== 'routes') {
+  if (kind === 'trips' || kind === 'categories') {
     const association = kind === 'trips' ? 'tripId' : 'categoryId'
     for (const entry of Object.values(state)) {
       const route = entry.value
@@ -107,7 +116,7 @@ export function recoverItem(state: State, kind: RecoverableKind, id: string, syn
     if (restored.categoryId && (!category || category.deleted)) {
       Object.assign(restored, { categoryId: '', removedCategory: restored.categoryId })
     }
-  } else {
+  } else if (kind === 'trips' || kind === 'categories') {
     for (const entry of Object.values(state)) {
       if (entry.kind !== 'routes') continue
       const route = entry.value
@@ -127,6 +136,11 @@ export function recoverItem(state: State, kind: RecoverableKind, id: string, syn
 }
 
 export function receiveCloud(state: State, kind: Kind, row: CloudRow, sentMutation?: string, accepted = false) {
+  if (kind === 'user_settings' && row.payload.recordType === 'saved_point') {
+    kind = 'saved_points'
+    const { theme: _theme, layout: _layout, mapsEnabled: _mapsEnabled, recordType: _type, ...payload } = row.payload
+    row = { ...row, payload }
+  }
   const key = entryKey(kind, row.id)
   const local = state[key]
   if (!local?.mutation || local.mutation === row.mutation) {
@@ -143,7 +157,8 @@ export function receiveCloud(state: State, kind: Kind, row: CloudRow, sentMutati
 export function libraryFrom(state: State): Library {
   const library = blankLibrary()
   for (const kind of kinds) {
-    library[kind] = Object.values(state).filter(entry => entry.kind === kind).map(entry => entry.value) as never
+    library[kind] = Object.values(state).filter(entry => entry.kind === kind && entry.value.recordType !== 'saved_point')
+      .map(entry => entry.value) as never
   }
   return library
 }

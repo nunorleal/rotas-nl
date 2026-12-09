@@ -28,6 +28,7 @@ function SettingsSection({ title, icon, text, children }: { title: string; icon:
 }
 const deletedTypes: { kind: RecoverableKind; label: string }[] = [
   { kind: 'routes', label: 'Trajeto' }, { kind: 'trips', label: 'Viagem' }, { kind: 'categories', label: 'Categoria' },
+  { kind: 'saved_points', label: 'Ponto' },
 ]
 
 function RecentlyDeleted({ library, notify }: {
@@ -39,7 +40,8 @@ function RecentlyDeleted({ library, notify }: {
   return <SettingsSection title="Itens eliminados" icon={<Trash2 size={19} />}>
     {items.length ? <ul className="deleted-items">{items.map(({ kind, label, item }) =>
       <li key={kind + '/' + item.id}>
-        <div><strong>{item.name}</strong><small>{label} · {formatDate(item.updatedAt)}</small></div>
+        <div><strong>{item.name || ('coords' in item ? `${item.coords.lat}, ${item.coords.lng}` : '')}</strong>
+          <small>{label} · {formatDate(item.updatedAt)}</small></div>
         <button type="button" className="button secondary small" aria-label={`Restaurar ${item.name}`} disabled={restoring} onClick={async () => {
           setRestoring(true)
           try { await library.restoreItem(kind, item.id); notify('Eliminação desfeita.') }

@@ -229,22 +229,26 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview }: {
   </>
 }
 
-export function MapPanel({ routes, calculated, located, enabled, fullscreen = true, preview, onCalculate, autoCalculate = false, home }: {
+export function MapPanel({ routes, markers, calculated, located, enabled, fullscreen = true, preview, onCalculate, autoCalculate = false, home }: {
   routes: Route[]; calculated?: Computed; located?: Coords & { label: string }; enabled: boolean; fullscreen?: boolean
+  markers?: { coords: Coords; label: string }[]
   preview?: { label: string; open: () => void }
   onCalculate?: (routes: Route[]) => Promise<void>
   autoCalculate?: boolean
   home?: { details?: ReactNode }
 }) {
   const colors = home ? homeMapColors : mapColors
+  const savedPins = useMemo(() => markers?.map(({ coords, label }) => ({ ...coords, label, color: '#b9520b', text: '•' })) ?? [], [markers])
   const data = useMemo(() => {
     const data = getData(routes, calculated, colors)
+    data.pins.push(...savedPins)
+    data.points.push(...savedPins)
     if (located) {
       data.pins.push({ ...located, color: '#1468bc', text: '•' })
       data.points.push(located)
     }
     return data
-  }, [routes, calculated, located, colors])
+  }, [routes, calculated, located, colors, savedPins])
   const offline = useMemo(() => calculated || located ? getData(routes, undefined, colors) : data, [routes, calculated, located, data, colors])
   const ref = useRef<HTMLDivElement>(null)
   const map = useRef<google.maps.Map | null>(null)

@@ -4,8 +4,32 @@ import { directionsUrl, emailAccessCredentials, googleLink, parseDirections } fr
 import { clearStaleOpenRoute, createEntity, defaultCategories, duplicateRoute, km, newPoint, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, totals, travelSummary, tripRoutes } from '../src/model.ts'
 import { calculateOpenRoute } from '../src/openrouteservice.ts'
 import { resolveLink } from '../server/resolve.ts'
-import { deleteItem, entryKey, receiveCloud, recoverItem, saveChanges, type State, type RecordValue } from '../src/storage.ts'
+import { cloudPayload, cloudTable, deleteItem, entryKey, libraryFrom, receiveCloud, recoverItem, saveChanges, type State, type RecordValue } from '../src/storage.ts'
 import { csvCell, exportRoute, readBackup } from '../src/transfer.ts'
+
+test('sincroniza pontos independentes e inclui-os nas cópias de segurança', async () => {
+  const state: State = {}
+  const point = { ...createEntity(), name: '', coords: { lat: 47.4617142, lng: 8.5508599 } }
+  const kind = 'saved_points'
+  const key = entryKey(kind, point.id)
+  saveChanges(state, [{ kind, value: point }], true)
+  const record = state[key]
+  assert.equal(cloudTable(kind), 'user_settings')
+  const row = { id: point.id, revision: 1, mutation: record.mutation!, payload: cloudPayload(record) }
+  receiveCloud(state, cloudTable(kind), row, record.mutation, true)
+  assert.equal(state[key].mutation, undefined)
+  const otherDevice: State = {}
+  receiveCloud(otherDevice, cloudTable(kind), row)
+  const library = libraryFrom(otherDevice)
+  assert.deepEqual(library.saved_points, libraryFrom(state).saved_points)
+  assert.deepEqual(library.user_settings, [])
+  const backup = new File([JSON.stringify({ app: 'Rotas NL', version: 1, library })], 'pontos.json')
+  assert.deepEqual((await readBackup(backup)).library.saved_points, library.saved_points)
+  deleteItem(state, kind, point.id, true)
+  assert.equal(state[key].value.deleted, true)
+  recoverItem(state, kind, point.id, true)
+  assert.equal(state[key].value.deleted, false)
+})
 
 test('recupera eliminações encadeadas e conserva as associações alteradas depois', () => {
   const state: State = {}

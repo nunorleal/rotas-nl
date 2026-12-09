@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
-import { currentOpenRoute, defaultCategories, duplicateRoute, kinds, recoverLinkCoordinates, withOpenRoute, type OpenRouteEstimate, type Route } from './model.ts'
-import { type Change, type CloudRow, type RecoverableKind, type State, deleteItem, entryKey, libraryFrom, readState, receiveCloud, recoverItem, saveChanges, updateState } from './storage.ts'
+import { cloudTables, currentOpenRoute, defaultCategories, duplicateRoute, kinds, recoverLinkCoordinates, withOpenRoute, type OpenRouteEstimate, type Route } from './model.ts'
+import { type Change, type CloudRow, type RecoverableKind, type State, cloudPayload, cloudTable, deleteItem, entryKey, libraryFrom, readState, receiveCloud, recoverItem, saveChanges, updateState } from './storage.ts'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
@@ -36,15 +36,15 @@ export function useLibrary(account?: string, authenticated = false) {
           for (const entry of Object.values(latest).filter(entry => entry.kind === kind && entry.mutation && !entry.conflict)) {
             if (!mounted.current) return
             const { data, error } = await client.rpc('apply_library_change', {
-              p_kind: entry.kind, p_id: entry.value.id, p_base: entry.revision,
-              p_mutation: entry.mutation, p_payload: entry.value, p_owner: account,
+              p_kind: cloudTable(entry.kind), p_id: entry.value.id, p_base: entry.revision,
+              p_mutation: entry.mutation, p_payload: cloudPayload(entry), p_owner: account,
             })
             if (error || !data?.row) throw new Error('Falha de sincronização.')
-            await update(state => receiveCloud(state, entry.kind, data.row as CloudRow, entry.mutation, data.ok))
+            await update(state => receiveCloud(state, cloudTable(entry.kind), data.row as CloudRow, entry.mutation, data.ok))
           }
         }
         const remote: { kind: typeof kinds[number]; rows: CloudRow[] }[] = []
-        for (const kind of kinds) {
+        for (const kind of cloudTables) {
           let cursor = ''
           while (mounted.current) {
             const query = client.from(kind).select('id,revision,mutation,payload').eq('user_id', account).order('id').limit(25)
@@ -96,7 +96,7 @@ export function useLibrary(account?: string, authenticated = false) {
     window.addEventListener('offline', offline)
     let subscription = account && authenticated && cloud ? cloud.channel('library-' + account) : null
     if (subscription) {
-      for (const table of kinds) subscription = subscription.on('postgres_changes', {
+      for (const table of cloudTables) subscription = subscription.on('postgres_changes', {
         event: '*', schema: 'public', table, filter: 'user_id=eq.' + account,
       }, online)
       subscription.subscribe(status => { if (status === 'SUBSCRIBED') online() })

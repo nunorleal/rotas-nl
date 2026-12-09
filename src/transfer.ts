@@ -1,5 +1,5 @@
 import { strFromU8, unzipSync } from 'fflate'
-import { createEntity, newPoint, newRoute, statuses, modes, categoryIcons, openRoutePathLimit, type Coords, type Library, type Point, type Route } from './model.ts'
+import { createEntity, newPoint, newRoute, statuses, modes, categoryIcons, openRoutePathLimit, type Coords, type Library, type Point, type Route, type SavedPoint } from './model.ts'
 import { googleLink } from './links.ts'
 import { validOpenRouteKey } from './openrouteservice.ts'
 
@@ -54,10 +54,9 @@ function imported(name: string, description: string, tracks: Coords[][], places:
   return route
 }
 
-export async function importGeo(file: File) {
+async function readGeoDocument(file: File) {
   if (file.size > maxFile) throw new Error('O ficheiro excede 25 MB.')
   const ext = file.name.split('.').at(-1)?.toLowerCase()
-  const fallback = file.name.replace(/\.[^.]+$/, '')
   let raw: string
   if (ext === 'kmz') {
     let total = 0, entries = 0, exceeded = false
@@ -77,7 +76,30 @@ export async function importGeo(file: File) {
     raw = await file.text()
   }
   if (/<!DOCTYPE|<!ENTITY/i.test(raw)) throw new Error('O documento contém declarações XML não suportadas.')
-  const root = new DOMParser().parseFromString(raw, 'application/xml').documentElement
+  return new DOMParser().parseFromString(raw, 'application/xml').documentElement
+}
+
+function placemarkPoints(mark: Element) {
+  const name = content(mark, 'name')
+  return descendants(mark, 'Point').flatMap(node => kmlCoords(content(node, 'coordinates'))
+    .map(coords => ({ name: name.slice(0, 180), coords })))
+}
+
+export async function importSavedPoints(file: File) {
+  const root = await readGeoDocument(file)
+  if (root.localName !== 'kml') throw new Error('Escolhe um ficheiro KML ou KMZ válido.')
+  if (descendants(root, 'NetworkLink').length) {
+    throw new Error('Este ficheiro usa ligações externas. No My Maps, exporta uma cópia KML/KMZ com os dados do mapa.')
+  }
+  const points = descendants(root, 'Placemark').flatMap(placemarkPoints)
+  if (!points.length) throw new Error('O ficheiro não contém marcadores com coordenadas.')
+  if (points.length > maxNodes) throw new Error('O ficheiro contém demasiados pontos.')
+  return points
+}
+
+export async function importGeo(file: File) {
+  const root = await readGeoDocument(file)
+  const fallback = file.name.replace(/\.[^.]+$/, '')
   const routes: Route[] = []
   if (root.localName === 'gpx') {
     const metadata = localChildren(root, 'metadata')[0]
@@ -117,7 +139,7 @@ export async function importGeo(file: File) {
           return point ? [point] : []
         }))
       }
-      const points = descendants(mark, 'Point').flatMap(node => kmlCoords(content(node, 'coordinates')).map(coords => asPoint(coords, name)))
+      const points = placemarkPoints(mark).map(({ coords }) => asPoint(coords, name))
       if (geometry.some(track => track.length > 1)) routes.push(imported(name, content(mark, 'description'), geometry, points, fallback))
       else places.push(...points)
     }
@@ -209,6 +231,11 @@ export async function readBackup(file: File): Promise<{ library: Library; openro
   for (const kind of ['routes', 'trips', 'categories', 'user_settings']) {
     if (!Array.isArray(library[kind]) || !unique(library[kind])) throw new Error('A cópia contém registos inválidos ou repetidos.')
   }
+  const savedPoints = library.saved_points === undefined ? [] : library.saved_points
+  if (!Array.isArray(savedPoints) || !unique(savedPoints) ||
+      !savedPoints.every(point => typeof point.name === 'string' && point.name.length <= 180 && coords(point.coords))) {
+    throw new Error('A cópia contém pontos guardados inválidos ou repetidos.')
+  }
   const typed = library as unknown as Library
   const validRoutes = typed.routes.every(route => named(route) &&
     stringFields(route, ['description', 'originalUrl', 'notes', 'stage']) &&
@@ -237,7 +264,7 @@ export async function readBackup(file: File): Promise<{ library: Library; openro
   const validSettings = typed.user_settings.every(settings =>
     ['system', 'light', 'dark'].includes(settings.theme) && ['cards', 'list'].includes(settings.layout) && typeof settings.mapsEnabled === 'boolean')
   if (!validRoutes || !validTrips || !validCategories || !validSettings) throw new Error('A cópia contém dados que não foi possível validar.')
-  return { library: typed, openrouteserviceKey }
+  return { library: { ...typed, saved_points: savedPoints as unknown as SavedPoint[] }, openrouteserviceKey }
 }
 
 export async function readPhoto(file: File) {
