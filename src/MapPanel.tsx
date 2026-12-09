@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import { LocateFixed, MapPin, Maximize, Minimize, Minus, Plus, Route as RouteIcon } from 'lucide-react'
 import { browserKey, loadMaps, type Computed } from './google.ts'
+import { GoogleVisitPin, MapVisitPin, type EditableMapPin, type PinLabels } from './MapVisitPin.tsx'
 import { currentOpenRoute, openRouteFingerprint, type Coords, type Route } from './model.ts'
 import { needsRoadCalculation, openRouteKey } from './openrouteservice.ts'
 
 export const mapColors = ['#0b9d83', '#5177d7', '#9b5bca', '#b96d18', '#ce5572', '#38862e']
 const homeMapColors = ['#d76210', '#748a9e', '#92766a', '#7c829b', '#6d958a', '#a2758d']
 type Pin = Coords & { label: string; color: string; text: string; id?: string; open?: () => void }
+const editablePin = (pin: Pin): pin is Pin & EditableMapPin => !!(pin.id && pin.open)
 type Marker = { coords: Coords; label: string; color?: string; id?: string; open?: () => void }
 type Line = { points: Coords[]; color: string; schematic: boolean }
 type MapData = { lines: Line[]; pins: Pin[]; points: Coords[] }
@@ -64,10 +66,11 @@ function getData(routes: Route[], calculated?: Computed, colors = mapColors): Ma
   return { lines, pins, points: [...lines.flatMap(line => line.points), ...pins] }
 }
 
-function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded, viewZoomLimit }: {
+function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded, viewZoomLimit, labels }: {
   data: MapData; camera: MapCamera; setCamera: Dispatch<SetStateAction<MapCamera>>
   tilesEnabled: boolean; preview: boolean; expanded: boolean
   viewZoomLimit: RefObject<number>
+  labels: PinLabels
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const surfaceRef = useRef<HTMLDivElement>(null)
@@ -244,7 +247,7 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded, 
     }
     ctx.setLineDash([])
     for (const pin of data.pins) {
-      if (pin.open) continue
+      if (editablePin(pin)) continue
       const [x, y] = project(pin)
       ctx.beginPath()
       ctx.arc(x, y, 12, 0, Math.PI * 2)
@@ -280,13 +283,10 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded, 
         setCamera(current => ({ ...current, offset }))
       }}
       onLostPointerCapture={event => { if (drag.current?.pointerId === event.pointerId) drag.current = null }} />
-    {view && data.pins.filter(pin => pin.open).map(pin => {
+    {view && data.pins.filter(editablePin).map(pin => {
       const [x, y] = view.project(pin)
       if (x < 0 || y < 0 || x >= width || y >= height) return null
-      return <button key={pin.id} type="button" className="map-visit-pin" style={{ left: x, top: y }}
-        title={pin.label} aria-label={`Editar ponto ${pin.label}`} onClick={pin.open}>
-        <span style={{ backgroundColor: pin.color }} aria-hidden="true">•</span>
-      </button>
+      return <MapVisitPin key={pin.id} pin={pin} style={{ left: x, top: y }} labels={labels} />
     })}
   </div>
 }
@@ -328,6 +328,8 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
   const [satellite, setSatellite] = useState(false)
   const [camera, setCamera] = useState(fittedCamera)
   const [expanded, setExpanded] = useState(false)
+  const [selectedPin, selectPin] = useState('')
+  const labels = { selected: selectedPin, select: selectPin }
   const [routing, setRouting] = useState(false)
   const [routingError, setRoutingError] = useState('')
   const autoAttempt = useRef('')
@@ -402,12 +404,12 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
       }))
     }
     for (const pin of data.pins) {
+      if (editablePin(pin)) continue
       const marker = new api.Marker({
-        map: instance, position: pin, title: pin.label, zIndex: pin.open ? 1000 : undefined,
+        map: instance, position: pin, title: pin.label,
         icon: { path: api.SymbolPath.CIRCLE, scale: 12, fillColor: pin.color, fillOpacity: 1, strokeColor: 'white', strokeWeight: 2 },
         label: { text: pin.text, color: 'white', fontWeight: 'bold', fontSize: '11px' },
       })
-      if (pin.open) marker.addListener('click', pin.open)
       overlays.current.push(marker)
     }
     const tick = requestAnimationFrame(fit)
@@ -446,10 +448,13 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
       {!preview && showsOpenRoute && 'Map data '}© OpenStreetMap contributors
     </a>
   </div>
-  return <><div className={`map-frame ${expanded ? 'map-expanded' : ''} ${preview ? 'map-card-preview' : ''} ${home ? 'map-home' : ''}`}>
+  return <><div className={`map-frame ${expanded ? 'map-expanded' : ''} ${preview ? 'map-card-preview' : ''} ${home ? 'map-home' : ''}`}
+    onClick={() => selectPin('')}>
     <div ref={ref} className={`google-map ${googleVisible ? '' : 'map-hidden'}`} aria-label="Mapa Google interativo" />
+    {googleVisible && maps.current && map.current && data.pins.filter(editablePin).map(pin =>
+      <GoogleVisitPin key={pin.id} api={maps.current!} map={map.current!} pin={pin} labels={labels} />)}
     {!googleVisible && <OfflineMap data={offline} camera={camera} setCamera={setCamera} tilesEnabled={streetTiles}
-      preview={!!preview} expanded={expanded} viewZoomLimit={viewZoomLimit} />}
+      preview={!!preview} expanded={expanded} viewZoomLimit={viewZoomLimit} labels={labels} />}
     {!preview && <div className="map-context">
       {googleVisible ? 'Mapa Google' : offline.lines.some(line => line.schematic) ? 'Traçado esquemático' :
         showsOpenRoute ? 'Traçado calculado' : offline.lines.length ? 'Traçado guardado' : offline.points.length ? 'Pontos guardados' :
