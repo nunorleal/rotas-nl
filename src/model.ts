@@ -53,7 +53,10 @@ export type Trip = Entity & {
   cover: string; notes: string; status: Status
 }
 export type Category = Entity & { name: string; color: string; icon: CategoryIcon }
-export type SavedPoint = Entity & { name: string; coords: Coords }
+export const visitColors = {
+  Laranja: '#b9520b', Azul: '#2563a8', Verde: '#237047', Roxo: '#7846a6', Vermelho: '#bb3445', Cinzento: '#515e6b',
+} as const
+export type SavedPoint = Entity & { name: string; coords: Coords; color?: keyof typeof visitColors; tripIds?: string[] }
 export type Settings = Entity & { theme: 'system' | 'light' | 'dark'; layout: 'cards' | 'list'; mapsEnabled: boolean }
 export type Entities = { routes: Route; trips: Trip; categories: Category; user_settings: Settings; saved_points: SavedPoint }
 export type Kind = keyof Entities

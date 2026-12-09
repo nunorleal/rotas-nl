@@ -6,7 +6,8 @@ import { needsRoadCalculation, openRouteKey } from './openrouteservice.ts'
 
 export const mapColors = ['#0b9d83', '#5177d7', '#9b5bca', '#b96d18', '#ce5572', '#38862e']
 const homeMapColors = ['#d76210', '#748a9e', '#92766a', '#7c829b', '#6d958a', '#a2758d']
-type Pin = Coords & { label: string; color: string; text: string }
+type Pin = Coords & { label: string; color: string; text: string; id?: string; open?: () => void }
+type Marker = { coords: Coords; label: string; color?: string; id?: string; open?: () => void }
 type Line = { points: Coords[]; color: string; schematic: boolean }
 type MapData = { lines: Line[]; pins: Pin[]; points: Coords[] }
 type MapCamera = { zoom: number; offset: [number, number] }
@@ -70,6 +71,7 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview }: {
     return () => observer.disconnect()
   }, [])
   const showTiles = tilesEnabled && visible
+  const hasEditablePins = data.pins.some(pin => pin.open)
   const { width, height } = size
   const bounds = useMemo(() => {
     if (!data.points.length) return
@@ -92,7 +94,7 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview }: {
     const { worldX, worldY, firstLng, minX, maxX, minY, maxY } = bounds
     const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2
     const x = width / 2 + offset[0], y = height / 2 + offset[1]
-    const padding = preview ? 36 : 76
+    const padding = preview ? 36 : hasEditablePins ? 144 : 76
     const fit = Math.min(Math.max(1, width - padding) / Math.max(maxX - minX, 0.00001),
       Math.max(1, height - padding) / Math.max(maxY - minY, 0.00001))
     const initial = minX === maxX && minY === maxY && tilesEnabled ? 256 * 2 ** 14 / 360 : fit
@@ -108,7 +110,7 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview }: {
       worldSize: 360 * scale,
       zoomLimit,
     }
-  }, [bounds, height, width, offset, preview, tilesEnabled, zoom])
+  }, [bounds, hasEditablePins, height, width, offset, preview, tilesEnabled, zoom])
   const zoomLimit = view?.zoomLimit ?? Infinity
   const latestView = useRef({ camera, zoomLimit })
   useLayoutEffect(() => { latestView.current = { camera, zoomLimit } }, [camera, zoomLimit])
@@ -191,6 +193,7 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview }: {
     }
     ctx.setLineDash([])
     for (const pin of data.pins) {
+      if (pin.open) continue
       const [x, y] = project(pin)
       ctx.beginPath()
       ctx.arc(x, y, 12, 0, Math.PI * 2)
@@ -226,19 +229,28 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview }: {
         setCamera(current => ({ ...current, offset }))
       }}
       onLostPointerCapture={event => { if (drag.current?.pointerId === event.pointerId) drag.current = null }} />
+    {view && data.pins.filter(pin => pin.open).map(pin => {
+      const [x, y] = view.project(pin)
+      if (x < 0 || y < 0 || x >= width || y >= height) return null
+      return <button key={pin.id} type="button" className="map-visit-pin" style={{ left: x, top: y }}
+        title={pin.label} aria-label={`Editar ponto ${pin.label}`} onClick={pin.open}>
+        <span style={{ backgroundColor: pin.color }} aria-hidden="true">•</span>
+      </button>
+    })}
   </>
 }
 
 export function MapPanel({ routes, markers, calculated, located, enabled, fullscreen = true, preview, onCalculate, autoCalculate = false, home }: {
   routes: Route[]; calculated?: Computed; located?: Coords & { label: string }; enabled: boolean; fullscreen?: boolean
-  markers?: { coords: Coords; label: string }[]
+  markers?: Marker[]
   preview?: { label: string; open: () => void }
   onCalculate?: (routes: Route[]) => Promise<void>
   autoCalculate?: boolean
   home?: { details?: ReactNode }
 }) {
   const colors = home ? homeMapColors : mapColors
-  const savedPins = useMemo(() => markers?.map(({ coords, label }) => ({ ...coords, label, color: '#b9520b', text: '•' })) ?? [], [markers])
+  const savedPins = useMemo(() => markers?.map(({ coords, color, ...marker }) =>
+    ({ ...coords, ...marker, color: color ?? '#b9520b', text: '•' })) ?? [], [markers])
   const data = useMemo(() => {
     const data = getData(routes, calculated, colors)
     data.pins.push(...savedPins)
@@ -249,7 +261,11 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
     }
     return data
   }, [routes, calculated, located, colors, savedPins])
-  const offline = useMemo(() => calculated || located ? getData(routes, undefined, colors) : data, [routes, calculated, located, data, colors])
+  const offline = useMemo(() => {
+    if (!calculated && !located) return data
+    const base = getData(routes, undefined, colors)
+    return { ...base, pins: [...base.pins, ...savedPins], points: [...base.points, ...savedPins] }
+  }, [routes, calculated, located, data, colors, savedPins])
   const ref = useRef<HTMLDivElement>(null)
   const map = useRef<google.maps.Map | null>(null)
   const overlays = useRef<(google.maps.Marker | google.maps.Polyline)[]>([])
@@ -318,7 +334,7 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
       if (bounds.getNorthEast().equals(bounds.getSouthWest())) {
         map.current.setCenter(bounds.getCenter())
         map.current.setZoom(14)
-      } else map.current.fitBounds(bounds, 54)
+      } else map.current.fitBounds(bounds, data.pins.some(pin => pin.open) ? 72 : 54)
     } else setCamera(fittedCamera)
   }
 
@@ -334,11 +350,13 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
       }))
     }
     for (const pin of data.pins) {
-      overlays.current.push(new api.Marker({
-        map: instance, position: pin, title: pin.label,
+      const marker = new api.Marker({
+        map: instance, position: pin, title: pin.label, zIndex: pin.open ? 1000 : undefined,
         icon: { path: api.SymbolPath.CIRCLE, scale: 12, fillColor: pin.color, fillOpacity: 1, strokeColor: 'white', strokeWeight: 2 },
         label: { text: pin.text, color: 'white', fontWeight: 'bold', fontSize: '11px' },
-      }))
+      })
+      if (pin.open) marker.addListener('click', pin.open)
+      overlays.current.push(marker)
     }
     const tick = requestAnimationFrame(fit)
     return () => {
@@ -353,7 +371,12 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
   }, [satellite, googleVisible])
   useEffect(() => {
     if (!expanded) return
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setExpanded(false) } }
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        event.stopPropagation()
+        setExpanded(false)
+      }
+    }
     window.addEventListener('keydown', close, true)
     return () => window.removeEventListener('keydown', close, true)
   }, [expanded])

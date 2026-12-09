@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { ExternalLink, FileUp, MapPin, Navigation, Pencil, Plus, Route as RouteIcon, Search, Trash2 } from 'lucide-react'
 import { pointUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
-import { coordinates, createEntity, normalize, type Route, type SavedPoint } from './model.ts'
+import { coordinates, createEntity, normalize, visitColors, type Route, type SavedPoint } from './model.ts'
 import { importSavedPoints } from './transfer.ts'
 import { ActionMenu, Empty, Field, Modal, PageTitle } from './ui.tsx'
 
@@ -14,15 +14,31 @@ const wazeUrl = (point: PointDraft) => 'https://waze.com/ul?' + new URLSearchPar
   ll: coordinateText(point).replace(' ', ''), navigate: 'yes',
 })
 
-type PointDialog = { kind: 'paste' } | { kind: 'edit'; point: SavedPoint } | { kind: 'review'; points: PointDraft[] }
+export type PointDialog = { kind: 'paste' } | { kind: 'edit'; point: SavedPoint } | { kind: 'review'; points: PointDraft[] }
 const pageSize = 30
 
-function PointEditor({ dialog, mapsEnabled, close, save }: {
+export const visitMarker = (point: SavedPoint, open: () => void) => ({
+  id: point.id, coords: point.coords, label: savedPointName(point), color: visitColors[point.color ?? 'Laranja'], open,
+})
+
+export function PointNavigation({ point }: { point: SavedPoint }) {
+  return <>
+    <a className="button secondary small" href={pointUrl(coordinateText(point))} target="_blank" rel="noopener noreferrer">
+      <ExternalLink size={16} /> Google Maps
+    </a>
+    <a className="button secondary small" href={wazeUrl(point)} target="_blank" rel="noopener noreferrer">
+      <Navigation size={16} /> Waze
+    </a>
+  </>
+}
+
+export function PointEditor({ dialog, mapsEnabled, close, save }: {
   dialog: PointDialog; mapsEnabled: boolean; close: () => void
   save: (points: SavedPoint[], expected?: string) => Promise<void>
 }) {
   const [text, setText] = useState(dialog.kind === 'edit' ? coordinateText(dialog.point) : '')
   const [name, setName] = useState(dialog.kind === 'edit' ? dialog.point.name : '')
+  const [color, setColor] = useState(dialog.kind === 'edit' ? dialog.point.color ?? 'Laranja' : 'Laranja')
   const [drafts, setDrafts] = useState(dialog.kind === 'review' ? dialog.points : undefined)
   const [offset, setOffset] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -51,7 +67,7 @@ function PointEditor({ dialog, mapsEnabled, close, save }: {
         if (dialog.kind === 'edit') {
           if (points.length !== 1) throw new Error('Introduz um único par de coordenadas.')
           setBusy(true)
-          await save([{ ...dialog.point, name: name.trim(), coords: points[0].coords }], dialog.point.updatedAt)
+          await save([{ ...dialog.point, name: name.trim(), color, coords: points[0].coords }], dialog.point.updatedAt)
           close()
         } else setDrafts(points)
         return
@@ -64,10 +80,19 @@ function PointEditor({ dialog, mapsEnabled, close, save }: {
     } finally { setBusy(false) }
   }
 
-  return <Modal title={editing ? 'Editar ponto' : drafts ? 'Confirmar pontos' : 'Adicionar coordenadas'} close={dismiss} wide>
+  return <Modal title={dialog.kind === 'edit' ? savedPointName(dialog.point) : drafts ? 'Confirmar pontos' : 'Adicionar coordenadas'}
+    subtitle={editing ? 'Editar ponto' : undefined} close={dismiss} wide>
     <form className="form-shell" onSubmit={submit}>
       <div className="modal-body"><fieldset className="form-grid" disabled={busy}>
         {editing && <Field label="Nome (opcional)" wide><input value={name} onChange={event => setName(event.target.value)} maxLength={180} /></Field>}
+        {editing && <fieldset className="full visit-colors">
+          <legend>Cor do marcador</legend>
+          {Object.entries(visitColors).map(([label, hex]) => <label key={label} title={label}>
+            <input type="radio" name="visit-color" value={label} checked={color === label}
+              onChange={() => setColor(label as keyof typeof visitColors)} />
+            <span style={{ backgroundColor: hex }} aria-hidden="true" />{label}
+          </label>)}
+        </fieldset>}
         {!drafts && <Field label="Coordenadas" wide hint={editing ? 'Latitude, longitude' : 'Um ponto por linha. Podes usar «Nome | latitude, longitude».'}>
           {editing ? <input value={text} onChange={event => setText(event.target.value)} required />
             : <textarea value={text} onChange={event => setText(event.target.value)} placeholder="Aeroporto de Zurique | 47.4617142, 8.5508599" rows={5} required />}
@@ -118,7 +143,7 @@ export function SavedPoints({ points, mapsEnabled, save, remove, createRoute }: 
     return point ? [point] : []
   })
   const orderById = new Map(selected.map((point, index) => [point.id, index + 1]))
-  const markers = useMemo(() => points.map(point => ({ coords: point.coords, label: savedPointName(point) })), [points])
+  const markers = useMemo(() => points.map(point => visitMarker(point, () => setDialog({ kind: 'edit', point }))), [points])
   const query = normalize(search)
   const shown = points.filter(point => normalize(savedPointName(point)).includes(query) ||
     coordinateText(point).includes(search.trim()))
@@ -167,12 +192,7 @@ export function SavedPoints({ points, mapsEnabled, save, remove, createRoute }: 
             <div><strong>{label}</strong>{point.name && <small>{coordinateText(point)}</small>}</div>
           </div>
           <div className="actions saved-point-actions">
-            <a className="button secondary small" href={pointUrl(coordinateText(point))} target="_blank" rel="noopener noreferrer">
-              <ExternalLink size={16} /> Google Maps
-            </a>
-            <a className="button secondary small" href={wazeUrl(point)} target="_blank" rel="noopener noreferrer">
-              <Navigation size={16} /> Waze
-            </a>
+            <PointNavigation point={point} />
             <ActionMenu label={`Opções de ${label}`}>
               <button type="button" onClick={() => setDialog({ kind: 'edit', point })}><Pencil size={16} /> Editar</button>
               <button type="button" className="danger-text" onClick={() => remove(point)}><Trash2 size={16} /> Eliminar</button>

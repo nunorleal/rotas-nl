@@ -1,5 +1,5 @@
 import { strFromU8, unzipSync } from 'fflate'
-import { createEntity, newPoint, newRoute, statuses, modes, categoryIcons, openRoutePathLimit, type Coords, type Library, type Point, type Route, type SavedPoint } from './model.ts'
+import { createEntity, newPoint, newRoute, statuses, modes, categoryIcons, visitColors, openRoutePathLimit, type Coords, type Library, type Point, type Route, type SavedPoint } from './model.ts'
 import { googleLink } from './links.ts'
 import { validOpenRouteKey } from './openrouteservice.ts'
 
@@ -233,7 +233,9 @@ export async function readBackup(file: File): Promise<{ library: Library; openro
   }
   const savedPoints = library.saved_points === undefined ? [] : library.saved_points
   if (!Array.isArray(savedPoints) || !unique(savedPoints) ||
-      !savedPoints.every(point => typeof point.name === 'string' && point.name.length <= 180 && coords(point.coords))) {
+      !savedPoints.every(point => typeof point.name === 'string' && point.name.length <= 180 && coords(point.coords) &&
+        (point.color === undefined || (typeof point.color === 'string' && Object.hasOwn(visitColors, point.color))) &&
+        (point.tripIds === undefined || (Array.isArray(point.tripIds) && point.tripIds.every(id))))) {
     throw new Error('A cópia contém pontos guardados inválidos ou repetidos.')
   }
   const typed = library as unknown as Library

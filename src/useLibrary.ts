@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
-import { cloudTables, currentOpenRoute, defaultCategories, duplicateRoute, kinds, recoverLinkCoordinates, withOpenRoute, type OpenRouteEstimate, type Route } from './model.ts'
+import { cloudTables, currentOpenRoute, defaultCategories, duplicateRoute, kinds, recoverLinkCoordinates, withOpenRoute, type OpenRouteEstimate, type Route, type SavedPoint } from './model.ts'
 import { type Change, type CloudRow, type RecoverableKind, type State, cloudPayload, cloudTable, deleteItem, entryKey, libraryFrom, readState, receiveCloud, recoverItem, saveChanges, updateState } from './storage.ts'
 
 const url = import.meta.env.VITE_SUPABASE_URL
@@ -177,6 +177,24 @@ export function useLibrary(account?: string, authenticated = false) {
     })
     if (saved) void sync()
   }
+  const setVisitPoints = async (tripId: string, pointIds: string[], include: boolean) => {
+    await update(state => {
+      const trip = state[entryKey('trips', tripId)]?.value
+      if (!trip || trip.deleted) throw new Error('Esta viagem já não está disponível.')
+      const changes: Change[] = []
+      for (const id of new Set(pointIds)) {
+        const point = state[entryKey('saved_points', id)]?.value as SavedPoint | undefined
+        if (!point || point.deleted) throw new Error('Um dos pontos já não está disponível.')
+        const ids = point.tripIds ?? []
+        if (ids.includes(tripId) === include) continue
+        const tripIds = include ? [...ids, tripId] : ids.filter(id => id !== tripId)
+        const value: SavedPoint = { ...point, tripIds }
+        changes.push({ kind: 'saved_points', value })
+      }
+      saveChanges(state, changes, !!account)
+    })
+    void sync()
+  }
   const removeItem = async (kind: RecoverableKind, id: string) => {
     await update(state => deleteItem(state, kind, id, !!account))
     void sync()
@@ -209,7 +227,7 @@ export function useLibrary(account?: string, authenticated = false) {
     return count
   }
   return {
-    ready, library: libraryFrom(state), save, saveChecked, patchRoute, saveRoadEstimate, addRouteToTrip, removeItem, restoreItem,
+    ready, library: libraryFrom(state), save, saveChecked, patchRoute, saveRoadEstimate, addRouteToTrip, setVisitPoints, removeItem, restoreItem,
     touchRoute: (id: string) => patchRoute(id, { lastOpened: new Date().toISOString() }), resolve, sync, importDevice, status,
     conflicts: Object.values(state).filter(entry => entry.conflict),
     pending: Object.values(state).filter(entry => entry.mutation && !entry.conflict).length,

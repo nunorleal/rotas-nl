@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import { CalendarDays, ChevronDown, ChevronUp, Clock3, FolderOpen, GripVertical, Luggage, MapPin, Pencil, Plus, Route as RouteIcon, Trash2 } from 'lucide-react'
 import { MapPanel, mapColors } from './MapPanel.tsx'
 import { OpenGoogle, type RouteActions } from './Routes.tsx'
-import { duration, formatDate, km, pointName, sum, tripRoutes, type Route, type Status, type Trip } from './model.ts'
+import { PointEditor, PointNavigation, savedPointName, visitMarker, type PointDialog } from './SavedPoints.tsx'
+import { duration, formatDate, km, normalize, pointName, sum, tripRoutes, visitColors, type Route, type SavedPoint, type Status, type Trip } from './model.ts'
 import { ActionMenu, Cover, Empty, Field, Modal, PageTitle, StatusPicker } from './ui.tsx'
 
 export function TripLibrary({ trips, routes, add, view, edit, remove, setStatus }: {
@@ -77,17 +78,65 @@ function AddSavedRoute({ available, add, close }: {
   </Modal>
 }
 
-export function TripDetail({ trip, routes, actions, mapsEnabled, addExisting, edit, remove, reorder, setStatus }: {
+function AddVisitPoints({ available, add, create, close }: {
+  available: SavedPoint[]; add: (ids: string[]) => Promise<void>; create: () => void; close: () => void
+}) {
+  const [ids, setIds] = useState<string[]>([])
+  const [query, setQuery] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const cancel = () => { if (!busy) close() }
+  const filtered = available.filter(point => normalize(savedPointName(point)).includes(normalize(query)))
+  return <Modal title="Adicionar pontos de visita" close={cancel}>
+    <form className="form-shell" onSubmit={async event => {
+      event.preventDefault()
+      if (busy || !ids.length) return
+      setBusy(true)
+      setError('')
+      try { await add(ids); close() }
+      catch (reason) { setError(reason instanceof Error ? reason.message : 'Não foi possível adicionar os pontos.'); setBusy(false) }
+    }}>
+      <div className="modal-body">
+        {available.length ? <>
+          <label className="search-box"><input type="search" aria-label="Pesquisar pontos guardados" placeholder="Pesquisar pontos guardados…"
+            value={query} onChange={event => setQuery(event.target.value)} /></label>
+          <div className="visit-options">{filtered.map(point => <label key={point.id}>
+            <input type="checkbox" checked={ids.includes(point.id)} disabled={busy} onChange={event => {
+              const checked = event.target.checked
+              setIds(current => checked ? [...current, point.id] : current.filter(id => id !== point.id))
+            }} />{savedPointName(point)}
+          </label>)}</div>
+          {!filtered.length && <p className="form-hint">Nenhum ponto corresponde à pesquisa.</p>}
+        </> : <p className="form-hint">Não há outros pontos guardados para adicionar.</p>}
+      </div>
+      <div className="modal-foot">
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="button" className="button secondary" onClick={create} disabled={busy}><Plus size={16} /> Novas coordenadas</button>
+        <button type="submit" className="button primary" disabled={!ids.length || busy}>{busy ? 'A adicionar…' : 'Adicionar à viagem'}</button>
+      </div>
+    </form>
+  </Modal>
+}
+
+export function TripDetail({ trip, routes, actions, mapsEnabled, addExisting, edit, remove, reorder, setStatus,
+  savedPoints, savePoints, setVisitPoints }: {
   trip: Trip; routes: Route[]; actions: RouteActions; mapsEnabled: boolean
   addExisting: (route: Route) => Promise<void>
   edit: () => void; remove: () => void; reorder: (routes: Route[]) => void
   setStatus: (trip: Trip, status: Status) => Promise<void>
+  savedPoints: SavedPoint[]; savePoints: (points: SavedPoint[], expected?: string) => Promise<void>
+  setVisitPoints: (ids: string[], include: boolean) => Promise<void>
 }) {
   const legs = useMemo(() => tripRoutes(routes, trip.id), [routes, trip.id])
   const [dragging, setDragging] = useState('')
   const [dropAt, setDropAt] = useState('')
   const [showMap, setShowMap] = useState(true)
   const [showSavedRoutes, setShowSavedRoutes] = useState(false)
+  const [showVisitPicker, setShowVisitPicker] = useState(false)
+  const [pointDialog, setPointDialog] = useState<PointDialog>()
+  const [visitError, setVisitError] = useState('')
+  const visits = useMemo(() => savedPoints.filter(point => point.tripIds?.includes(trip.id)), [savedPoints, trip.id])
+  const markers = useMemo(() => visits.map(point => visitMarker(point, () => setPointDialog({ kind: 'edit', point }))), [visits])
   const move = (from: number, to: number) => {
     if (from < 0 || to < 0 || to >= legs.length || from === to) return
     const ordered = [...legs]
@@ -95,7 +144,8 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, addExisting, ed
     ordered.splice(to, 0, route)
     reorder(ordered)
   }
-  const hasMapData = legs.some(leg => leg.tracks.length || [leg.origin, ...leg.waypoints, leg.destination].some(point => point.coords))
+  const hasMapData = visits.length > 0 || legs.some(leg => leg.tracks.length ||
+    [leg.origin, ...leg.waypoints, leg.destination].some(point => point.coords))
   const recorded = (field: 'distance' | 'duration' | 'stops') =>
     legs.some(leg => leg[field] !== undefined) ? sum(legs, field) : undefined
   return <>
@@ -121,11 +171,12 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, addExisting, ed
     <section className="trip-stages">
       <div className="section-line"><h2>Trajetos e etapas</h2><div className="actions">
         <button className="button secondary" onClick={() => setShowSavedRoutes(true)}><FolderOpen size={17} /> Adicionar trajeto guardado</button>
+        <button className="button secondary" onClick={() => setShowVisitPicker(true)}><MapPin size={17} /> Adicionar pontos de visita</button>
         {hasMapData && <button className="button secondary" onClick={() => setShowMap(!showMap)}>
           <MapPin size={17} />{showMap ? 'Ocultar mapa geral' : 'Ver mapa geral'}
         </button>}
       </div></div>
-      {showMap && hasMapData && <MapPanel routes={legs} enabled={mapsEnabled} onCalculate={actions.calculate} />}
+      {showMap && hasMapData && <MapPanel routes={legs} markers={markers} enabled={mapsEnabled} onCalculate={actions.calculate} />}
       {legs.length ? <ol className="panel stages-list">{legs.map((leg, index) => <li key={leg.id}
         className={dropAt === leg.id && dragging !== leg.id ? 'drop-target' : ''}
         onDragOver={event => { if (dragging) { event.preventDefault(); setDropAt(leg.id) } }}
@@ -146,7 +197,34 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, addExisting, ed
       </li>)}</ol> : <div className="panel"><Empty title="Esta viagem ainda não tem trajetos"
         text="Cria um trajeto ou escolhe um da biblioteca." /></div>}
     </section>
+    {!!visits.length && <section>
+      <div className="section-line"><h2>Pontos de visita</h2></div>
+      {visitError && <p className="error" role="alert">{visitError}</p>}
+      <ul className="saved-point-list">{visits.map(point => <li className="panel saved-point" key={point.id}>
+        <button type="button" className="text-button saved-point-label" onClick={() => setPointDialog({ kind: 'edit', point })}>
+          <MapPin size={18} style={{ color: visitColors[point.color ?? 'Laranja'] }} />{savedPointName(point)}
+        </button>
+        <div className="actions saved-point-actions">
+          <PointNavigation point={point} />
+          <ActionMenu label={`Opções de ${savedPointName(point)}`}>
+            <button type="button" onClick={async () => {
+              setVisitError('')
+              try { await setVisitPoints([point.id], false) }
+              catch (reason) { setVisitError(reason instanceof Error ? reason.message : 'Não foi possível retirar o ponto.') }
+            }}>Retirar da viagem</button>
+          </ActionMenu>
+        </div>
+      </li>)}</ul>
+    </section>}
     {showSavedRoutes && <AddSavedRoute available={routes.filter(route => route.tripId !== trip.id).sort((a, b) => a.name.localeCompare(b.name, 'pt-PT'))}
       add={addExisting} close={() => setShowSavedRoutes(false)} />}
+    {showVisitPicker && <AddVisitPoints available={savedPoints.filter(point => !point.tripIds?.includes(trip.id))
+      .sort((a, b) => savedPointName(a).localeCompare(savedPointName(b), 'pt-PT'))}
+      add={async ids => { await setVisitPoints(ids, true); setShowMap(true) }} close={() => setShowVisitPicker(false)}
+      create={() => { setShowVisitPicker(false); setPointDialog({ kind: 'paste' }) }} />}
+    {pointDialog && <PointEditor dialog={pointDialog} mapsEnabled={mapsEnabled} save={async (points, expected) => {
+      await savePoints(points, expected)
+      setShowMap(true)
+    }} close={() => setPointDialog(undefined)} />}
   </>
 }

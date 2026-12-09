@@ -233,6 +233,11 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .offline-canvas { touch-action: pan-y; cursor: grab; }
 .map-expanded .offline-canvas { touch-action: none; }
 .offline-canvas:active { cursor: grabbing; }
+.map-visit-pin { position: absolute; transform: translate(-50%, -50%); display: grid; place-items: center;
+  width: 44px; height: 44px; border-radius: 50%; }
+.map-visit-pin span { display: grid; place-items: center; width: 25px; height: 25px; border: 2px solid white;
+  border-radius: 50%; color: white; font: bold 14px/1 system-ui; }
+.map-visit-pin:hover span { box-shadow: 0 0 0 3px #10121466; }
 .google-map.map-hidden { visibility: hidden; pointer-events: none; }
 .map-context, .map-blank { position: absolute; pointer-events: none; background: var(--surface); color: var(--secondary); border: 1px solid var(--border); border-radius: 9px; padding: 6px 9px; font-size: .79rem; }
 .map-context { left: 11px; top: 11px; max-width: min(190px,55%); }
@@ -290,6 +295,17 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .point-review { display: grid; gap: 12px; min-width: 0; }
 .point-review .map-frame { height: clamp(160px, 28vh, 260px); }
 .point-review-list { display: grid; gap: 10px; }
+.visit-options { display: grid; gap: 6px; margin-top: 10px; }
+.visit-options label { display: flex; align-items: center; gap: 9px; min-height: 36px; overflow-wrap: anywhere; cursor: pointer; }
+.visit-colors { display: flex; flex-wrap: wrap; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.visit-colors legend { margin-bottom: 5px; font-size: .86rem; font-weight: 650; }
+.visit-colors label { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 6px 9px;
+  min-height: 36px; border-radius: 9px; background: var(--surface-soft); cursor: pointer; font-size: .83rem; }
+.visit-colors input { position: absolute; opacity: 0; }
+.visit-colors span { width: 16px; height: 16px; flex: none; border-radius: 50%; }
+.visit-colors label:has(input:checked) { box-shadow: inset 0 0 0 2px var(--accent); }
+.visit-colors label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
+.saved-point-label.text-button { overflow-wrap: anywhere; text-align: left; }
 .trip-detail-cover .cover { height: clamp(140px,28vw,240px); border-radius: 11px; }
 .trip-stages > .section-line, .trip-stages > .section-line .actions { flex-wrap: wrap; }
 .trip-stages .map-frame:not(.map-expanded) { margin-bottom: 12px; }

@@ -12,7 +12,7 @@ import { TripDetail, TripLibrary } from './Trips.tsx'
 import { AppVersion, ConfirmDeletion, Empty, PageTitle } from './ui.tsx'
 import { cloud, useLibrary } from './useLibrary.ts'
 import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newPoint, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today,
-  type Category, type Route, type Settings, type Status, type Trip } from './model.ts'
+  type Category, type Route, type SavedPoint, type Settings, type Status, type Trip } from './model.ts'
 import { download, exportCsv, exportRoute, importGeo, readBackup } from './transfer.ts'
 import { calculateOpenRoute, needsRoadCalculation, openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
 import type { RecoverableKind } from './storage.ts'
@@ -104,6 +104,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   const { page, id, accessLinkError } = location
   const { library } = storage
   const routes = active(library.routes).map(recoverLinkCoordinates), trips = active(library.trips), categories = categoriesFor(library)
+  const savedPoints = active(library.saved_points)
   const settings = library.user_settings.find(value => value.id === defaultSettings.id && !value.deleted) ?? defaultSettings
   const route = routes.find(route => route.id === id)
   const trip = trips.find(trip => trip.id === id)
@@ -164,6 +165,13 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     catch (error) { notify(error instanceof Error ? error.message : 'A alteração não pôde ser guardada.', true) }
   }
   const setSettings = (patch: Partial<Settings>) => void persist('', storage.save({ kind: 'user_settings', value: { ...settings, ...patch } }))
+  const savePoints = async (points: SavedPoint[], expected?: string, tripId?: string) => {
+    if (expected !== undefined) await storage.saveChecked({ kind: 'saved_points', value: points[0] }, expected)
+    else await storage.save(...points.map(point => ({
+      kind: 'saved_points' as const, value: tripId ? { ...point, tripIds: [tripId] } : point,
+    })))
+    notify(points.length === 1 ? 'Ponto guardado.' : `${points.length} pontos guardados.`)
+  }
   const onLayout = (layout: Settings['layout']) => setSettings({ layout })
   function addRoute(tripId = '') { setEditor({ kind: 'route', value: { ...newRoute(), tripId }, editing: false }) }
   const addTrip = () => setEditor({ kind: 'trip', value: newTrip(), editing: false })
@@ -284,6 +292,11 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   else if (page === 'trajetos' || page === 'favoritos') content = <RouteLibrary key={page} routes={routes} categories={categories}
     trips={trips} favorites={page === 'favoritos'} layout={settings.layout} mapsEnabled={mapsEnabled} onLayout={onLayout} actions={routeActions} onCsv={onCsv} />
   else if (page === 'viagens' && trip) content = <TripDetail key={trip.id} trip={trip} routes={routes} actions={routeActions} setStatus={setTripStatus}
+    savedPoints={savedPoints} savePoints={(points, expected) => savePoints(points, expected, trip.id)}
+    setVisitPoints={async (pointIds, include) => {
+      await storage.setVisitPoints(trip.id, pointIds, include)
+      notify(include ? 'Pontos adicionados à viagem.' : 'Ponto retirado da viagem.')
+    }}
     mapsEnabled={mapsEnabled} edit={() => setEditor({ kind: 'trip', value: trip, editing: true })}
     addExisting={async route => {
       await storage.addRouteToTrip(route.id, trip.id, route.tripId)
@@ -298,12 +311,8 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   else if (page === 'viagens') content = <TripLibrary trips={trips} routes={routes} add={addTrip} view={trip => go('viagens', trip.id)} setStatus={setTripStatus}
     edit={trip => setEditor({ kind: 'trip', value: trip, editing: true })} remove={removeTrip} />
   else if (page === 'estatisticas') content = <Statistics routes={routes} categories={categories} trips={trips} />
-  else if (page === 'pontos') content = <SavedPoints points={active(library.saved_points)} mapsEnabled={mapsEnabled}
-    save={async (points, expected) => {
-      if (expected !== undefined) await storage.saveChecked({ kind: 'saved_points', value: points[0] }, expected)
-      else await storage.save(...points.map(value => ({ kind: 'saved_points' as const, value })))
-      notify(points.length === 1 ? 'Ponto guardado.' : `${points.length} pontos guardados.`)
-    }}
+  else if (page === 'pontos') content = <SavedPoints points={savedPoints} mapsEnabled={mapsEnabled}
+    save={savePoints}
     remove={point => setDeletion({
       title: 'Eliminar ponto', description: `Queres eliminar «${savedPointName(point)}» da biblioteca?`,
       confirm: async () => {

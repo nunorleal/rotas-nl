@@ -9,7 +9,8 @@ import { csvCell, exportRoute, readBackup } from '../src/transfer.ts'
 
 test('sincroniza pontos independentes e inclui-os nas cópias de segurança', async () => {
   const state: State = {}
-  const point = { ...createEntity(), name: '', coords: { lat: 47.4617142, lng: 8.5508599 } }
+  const point = { ...createEntity(), name: '', coords: { lat: 47.4617142, lng: 8.5508599 },
+    color: 'Azul', tripIds: [newTrip().id, newTrip().id] }
   const kind = 'saved_points'
   const key = entryKey(kind, point.id)
   saveChanges(state, [{ kind, value: point }], true)
