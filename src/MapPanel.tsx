@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import { LocateFixed, MapPin, Maximize, Minimize, Minus, Plus, Route as RouteIcon } from 'lucide-react'
 import { browserKey, loadMaps, type Computed } from './google.ts'
 import { currentOpenRoute, openRouteFingerprint, type Coords, type Route } from './model.ts'
@@ -14,7 +14,9 @@ type MapCamera = { zoom: number; offset: [number, number] }
 type MapOffset = MapCamera['offset']
 type DesktopPinchEvent = Event & { clientX?: number; clientY?: number; scale: number }
 const fittedCamera: MapCamera = { zoom: 1, offset: [0, 0] }
-const clampZoom = (zoom: number) => Math.min(16, Math.max(0.25, zoom))
+const maxTileZoom = 19
+const maxViewZoom = 22
+const pixelScale = (level: number) => 256 * 2 ** level / 360
 
 function pointerOffset(canvas: HTMLCanvasElement, clientX?: number, clientY?: number): MapOffset {
   const rect = canvas.getBoundingClientRect()
@@ -32,8 +34,8 @@ function pinchPosition(touches: Touch[], canvas: HTMLCanvasElement) {
 
 function anchoredZoom(camera: MapCamera, zoomLimit: number, factor: number, start: MapOffset, end = start): MapCamera {
   const initial = Math.min(camera.zoom, zoomLimit)
-  const zoom = clampZoom(Math.min(initial * factor, zoomLimit))
-  const ratio = Math.min(zoom, zoomLimit) / initial
+  const zoom = Math.min(zoomLimit, Math.max(0.25, initial * factor))
+  const ratio = zoom / initial
   const [x, y] = camera.offset
   return { zoom, offset: [end[0] - (start[0] - x) * ratio, end[1] - (start[1] - y) * ratio] }
 }
@@ -62,9 +64,10 @@ function getData(routes: Route[], calculated?: Computed, colors = mapColors): Ma
   return { lines, pins, points: [...lines.flatMap(line => line.points), ...pins] }
 }
 
-function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded }: {
+function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded, viewZoomLimit }: {
   data: MapData; camera: MapCamera; setCamera: Dispatch<SetStateAction<MapCamera>>
   tilesEnabled: boolean; preview: boolean; expanded: boolean
+  viewZoomLimit: RefObject<number>
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const surfaceRef = useRef<HTMLDivElement>(null)
@@ -112,8 +115,8 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded }
     const padding = preview ? 36 : hasEditablePins ? 144 : 76
     const fit = Math.min(Math.max(1, width - padding) / Math.max(maxX - minX, 0.00001),
       Math.max(1, height - padding) / Math.max(maxY - minY, 0.00001))
-    const initial = minX === maxX && minY === maxY && tilesEnabled ? 256 * 2 ** 14 / 360 : fit
-    const zoomLimit = tilesEnabled ? 256 * 2 ** 19 / (360 * initial) : Infinity
+    const initial = minX === maxX && minY === maxY ? pixelScale(14) : Math.min(fit, pixelScale(maxTileZoom))
+    const zoomLimit = pixelScale(maxViewZoom) / initial
     const scale = initial * Math.min(zoom, zoomLimit)
     return {
       project: (point: Coords): [number, number] => [
@@ -125,10 +128,13 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded }
       worldSize: 360 * scale,
       zoomLimit,
     }
-  }, [bounds, hasEditablePins, height, width, offset, preview, tilesEnabled, zoom])
-  const zoomLimit = view?.zoomLimit ?? Infinity
+  }, [bounds, hasEditablePins, height, width, offset, preview, zoom])
+  const zoomLimit = view?.zoomLimit ?? 1
   const latestView = useRef({ camera, zoomLimit })
-  useLayoutEffect(() => { latestView.current = { camera, zoomLimit } }, [camera, zoomLimit])
+  useLayoutEffect(() => {
+    latestView.current = { camera, zoomLimit }
+    viewZoomLimit.current = zoomLimit
+  }, [camera, zoomLimit, viewZoomLimit])
   const interactive = !preview && !!bounds
   useEffect(() => {
     if (!interactive) return
@@ -198,7 +204,7 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded }
   }, [expanded, interactive, setCamera])
   const tiles: { id: string; url: string; left: number; top: number; size: number }[] = []
   if (showTiles && view) {
-    const level = Math.max(0, Math.min(19, Math.floor(Math.log2(view.worldSize / 256))))
+    const level = Math.max(0, Math.min(maxTileZoom, Math.floor(Math.log2(view.worldSize / 256))))
     const count = 2 ** level, tileSize = view.worldSize / count
     const firstRow = Math.max(0, Math.floor(-view.top / tileSize))
     const lastRow = Math.min(count, Math.ceil((height - view.top) / tileSize))
@@ -313,6 +319,7 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
   }, [routes, calculated, located, data, colors, savedPins])
   const ref = useRef<HTMLDivElement>(null)
   const map = useRef<google.maps.Map | null>(null)
+  const viewZoomLimit = useRef(1)
   const overlays = useRef<(google.maps.Marker | google.maps.Polyline)[]>([])
   const maps = useRef<typeof google.maps | null>(null)
   const [online, setOnline] = useState(navigator.onLine)
@@ -431,7 +438,7 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
 
   function changeZoom(direction: number) {
     if (googleVisible && map.current) map.current.setZoom((map.current.getZoom() ?? 6) + direction)
-    else setCamera(current => ({ ...current, zoom: clampZoom(current.zoom * 1.35 ** direction) }))
+    else setCamera(current => anchoredZoom(current, viewZoomLimit.current, 1.35 ** direction, [0, 0]))
   }
   const attribution = (streetTiles || (!preview && showsOpenRoute)) && <div className={preview ? 'map-preview-attribution' : 'map-attribution'}>
     {!preview && showsOpenRoute && <><a href="https://openrouteservice.org/" target="_blank" rel="noopener noreferrer">© openrouteservice.org by HeiGIT</a>{' · '}</>}
@@ -441,7 +448,8 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
   </div>
   return <><div className={`map-frame ${expanded ? 'map-expanded' : ''} ${preview ? 'map-card-preview' : ''} ${home ? 'map-home' : ''}`}>
     <div ref={ref} className={`google-map ${googleVisible ? '' : 'map-hidden'}`} aria-label="Mapa Google interativo" />
-    {!googleVisible && <OfflineMap data={offline} camera={camera} setCamera={setCamera} tilesEnabled={streetTiles} preview={!!preview} expanded={expanded} />}
+    {!googleVisible && <OfflineMap data={offline} camera={camera} setCamera={setCamera} tilesEnabled={streetTiles}
+      preview={!!preview} expanded={expanded} viewZoomLimit={viewZoomLimit} />}
     {!preview && <div className="map-context">
       {googleVisible ? 'Mapa Google' : offline.lines.some(line => line.schematic) ? 'Traçado esquemático' :
         showsOpenRoute ? 'Traçado calculado' : offline.lines.length ? 'Traçado guardado' : offline.points.length ? 'Pontos guardados' :
