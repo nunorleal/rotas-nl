@@ -42,6 +42,14 @@ export function isShortLink(url: URL) {
   return shortHosts.has(url.hostname)
 }
 
+export function myMapsExportUrl(input: string) {
+  const url = googleLink(input.trim())
+  if (!url || !/^\/maps\/d\/(?:u\/\d+\/)?(?:edit|viewer|embed|kml)\/?$/.test(url.pathname)) return
+  const ids = url.searchParams.getAll('mid')
+  if (ids.length !== 1 || !/^[\w-]{10,160}$/.test(ids[0])) return
+  return 'https://www.google.com/maps/d/kml?' + new URLSearchParams({ mid: ids[0], forcekml: '1' })
+}
+
 type Directions = { origin: string; destination: string; waypoints: string[]; coordinates?: (Coords | undefined)[] }
 
 function embeddedCoordinates(data: string, pointCount: number) {

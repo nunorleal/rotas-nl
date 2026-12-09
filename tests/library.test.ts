@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { directionsUrl, emailAccessCredentials, googleLink, parseDirections } from '../src/links.ts'
+import { directionsUrl, emailAccessCredentials, googleLink, myMapsExportUrl, parseDirections } from '../src/links.ts'
 import { clearStaleOpenRoute, createEntity, defaultCategories, duplicateRoute, km, newPoint, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, totals, travelSummary, tripRoutes } from '../src/model.ts'
 import { calculateOpenRoute } from '../src/openrouteservice.ts'
 import { resolveLink } from '../server/resolve.ts'
 import { cloudPayload, cloudTable, deleteItem, entryKey, libraryFrom, receiveCloud, recoverItem, saveChanges, type State, type RecordValue } from '../src/storage.ts'
 import { csvCell, exportRoute, readBackup } from '../src/transfer.ts'
+
+test('importa links My Maps apenas pelo identificador no ponto de exportação da Google', () => {
+  const id = 'Mapa-Exemplo_1234'
+  const expected = 'https://www.google.com/maps/d/kml?mid=' + id + '&forcekml=1'
+  assert.equal(myMapsExportUrl('https://www.google.com/maps/d/u/0/edit?mid=' + id + '&ll=44%2C0&z=7'), expected)
+  assert.equal(myMapsExportUrl('https://www.google.com/maps/d/viewer?mid=' + id), expected)
+  assert.equal(myMapsExportUrl('https://www.google.com/maps/d/edit?mid=' + id + '&mid=outro-mapa'), undefined)
+  assert.equal(myMapsExportUrl('https://www.google.com.invalid/maps/d/viewer?mid=' + id), undefined)
+  assert.equal(myMapsExportUrl('https://www.google.com/maps/dir/?mid=' + id), undefined)
+})
 
 test('sincroniza pontos independentes e inclui-os nas cópias de segurança', async () => {
   const state: State = {}

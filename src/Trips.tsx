@@ -1,19 +1,23 @@
 import { useMemo, useState } from 'react'
-import { CalendarDays, ChevronDown, ChevronUp, Clock3, FolderOpen, GripVertical, Luggage, MapPin, Pencil, Plus, Route as RouteIcon, Trash2 } from 'lucide-react'
+import { CalendarDays, ChevronDown, ChevronUp, Clock3, FileUp, FolderOpen, GripVertical, Link2, Luggage, MapPin, Pencil, Plus, Route as RouteIcon, Trash2 } from 'lucide-react'
 import { MapPanel, mapColors } from './MapPanel.tsx'
 import { OpenGoogle, type RouteActions } from './Routes.tsx'
 import { PointEditor, PointNavigation, savedPointName, visitMarker, type PointDialog } from './SavedPoints.tsx'
 import { duration, formatDate, km, normalize, pointName, sum, tripRoutes, visitColors, type Route, type SavedPoint, type Status, type Trip } from './model.ts'
 import { ActionMenu, Cover, Empty, Field, Modal, PageTitle, StatusPicker } from './ui.tsx'
+import { importMyMapsTrip, readMyMapsLink, type MyMapsTrip } from './transfer.ts'
 
-export function TripLibrary({ trips, routes, add, view, edit, remove, setStatus }: {
+export function TripLibrary({ trips, routes, add, view, edit, remove, setStatus, importMap }: {
   trips: Trip[]; routes: Route[]; add: () => void; view: (trip: Trip) => void; edit: (trip: Trip) => void; remove: (trip: Trip) => void
   setStatus: (trip: Trip, status: Status) => Promise<void>
+  importMap: (data: MyMapsTrip) => Promise<void>
 }) {
+  const [showImport, setShowImport] = useState(false)
   const ordered = [...trips].sort((a, b) => (a.start || '9999').localeCompare(b.start || '9999') || a.name.localeCompare(b.name))
   return <>
     <PageTitle title="Viagens" detail="Organiza os teus trajetos por viagem, dia ou etapa."
-      actions={<button className="button primary" onClick={add}><Plus size={18} /> Nova viagem</button>} />
+      actions={<><button className="button secondary" onClick={() => setShowImport(true)}><Link2 size={17} /> Importar do My Maps</button>
+        <button className="button primary" onClick={add}><Plus size={18} /> Nova viagem</button></>} />
     {ordered.length ? <div className="trip-grid">{ordered.map(trip => {
       const legs = tripRoutes(routes, trip.id)
       return <article className="trip-card panel" key={trip.id}>
@@ -35,7 +39,74 @@ export function TripLibrary({ trips, routes, add, view, edit, remove, setStatus 
       </article>
     })}</div> : <div className="panel"><Empty icon={<Luggage size={24} />} title="Ainda não tens viagens"
       text="Cria uma viagem e associa os trajetos que queres incluir." action="Nova viagem" onAction={add} /></div>}
+    {showImport && <MyMapsImport close={() => setShowImport(false)} save={importMap} />}
   </>
+}
+
+function MyMapsImport({ close, save }: { close: () => void; save: (data: MyMapsTrip) => Promise<void> }) {
+  const [link, setLink] = useState('')
+  const [data, setData] = useState<MyMapsTrip>()
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const cancel = () => { if (!busy) close() }
+  const run = async (action: () => Promise<void>) => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try { await action() }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Não foi possível importar o mapa.') }
+    finally { setBusy(false) }
+  }
+  const load = async (request: () => Promise<MyMapsTrip>) => {
+    const preview = await request()
+    setData(preview)
+    setName(preview.trip.name)
+  }
+  return <Modal title="Importar do My Maps" close={cancel} wide>
+    <form className="form-shell" onSubmit={event => {
+      event.preventDefault()
+      void run(async () => {
+        if (!data) { await load(() => readMyMapsLink(link)); return }
+        if (!name.trim()) throw new Error('Introduz um nome para a viagem.')
+        await save({ ...data, trip: { ...data.trip, name: name.trim() } })
+        close()
+      })
+    }}>
+      <div className="modal-body">
+        {!data ? <>
+          <Field label="Link do Google My Maps" hint="Para ler o link, a app precisa de poder abrir o mapa sem iniciar sessão na Google."><input
+            type="url" required disabled={busy} value={link} placeholder="https://www.google.com/maps/d/…"
+            onChange={event => setLink(event.target.value)} /></Field>
+          <div className="actions my-maps-file"><label className="button secondary upload"><FileUp size={16} /> Importar ficheiro KML/KMZ
+            <input type="file" accept=".kml,.kmz" disabled={busy} onChange={event => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void run(() => load(() => importMyMapsTrip(file)))
+            }} />
+          </label></div>
+        </> : <div className="my-maps-preview">
+          <Field label="Nome da viagem"><input value={name} onChange={event => setName(event.target.value)}
+            required maxLength={180} disabled={busy} /></Field>
+          <p role="status">{data.routes.length} {data.routes.length === 1 ? 'trajeto' : 'trajetos'} · {data.visits.length} {data.visits.length === 1 ? 'ponto de visita' : 'pontos de visita'}</p>
+          {!!data.routes.length && <details open><summary>Trajetos</summary>
+            <ul>{data.routes.map(route => <li key={route.id}>{route.name} · {km(route.distance)}</li>)}</ul>
+          </details>}
+          {!!data.visits.length && <details><summary>Pontos de visita</summary>
+            <ul>{data.visits.map(point => <li key={point.id}><MapPin size={14} style={{ color: visitColors[point.color ?? 'Laranja'] }} />
+              {savedPointName(point)}</li>)}</ul>
+          </details>}
+        </div>}
+      </div>
+      <div className="modal-foot">
+        {error && <p className="error" role="alert">{error}</p>}
+        <button className="button secondary" type="button" onClick={cancel} disabled={busy}>Cancelar</button>
+        <button className="button primary" type="submit" disabled={busy || (data ? !name.trim() : !link.trim())}>
+          {busy ? data ? 'A criar…' : 'A ler o mapa…' : data ? 'Criar viagem' : 'Pré-visualizar'}
+        </button>
+      </div>
+    </form>
+  </Modal>
 }
 
 function AddSavedRoute({ available, add, close }: {

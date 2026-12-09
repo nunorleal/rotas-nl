@@ -309,7 +309,14 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       }))))
     }} />
   else if (page === 'viagens') content = <TripLibrary trips={trips} routes={routes} add={addTrip} view={trip => go('viagens', trip.id)} setStatus={setTripStatus}
-    edit={trip => setEditor({ kind: 'trip', value: trip, editing: true })} remove={removeTrip} />
+    edit={trip => setEditor({ kind: 'trip', value: trip, editing: true })} remove={removeTrip}
+    importMap={async ({ trip, routes, visits }) => {
+      await storage.save({ kind: 'trips', value: trip },
+        ...routes.map(value => ({ kind: 'routes' as const, value })),
+        ...visits.map(value => ({ kind: 'saved_points' as const, value })))
+      notify('Viagem importada do My Maps.')
+      go('viagens', trip.id)
+    }} />
   else if (page === 'estatisticas') content = <Statistics routes={routes} categories={categories} trips={trips} />
   else if (page === 'pontos') content = <SavedPoints points={savedPoints} mapsEnabled={mapsEnabled}
     save={savePoints}

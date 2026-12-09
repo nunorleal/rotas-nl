@@ -1,6 +1,6 @@
 import { strFromU8, unzipSync } from 'fflate'
-import { createEntity, newPoint, newRoute, statuses, modes, categoryIcons, visitColors, openRoutePathLimit, type Coords, type Library, type Point, type Route, type SavedPoint } from './model.ts'
-import { googleLink } from './links.ts'
+import { createEntity, newPoint, newRoute, newTrip, statuses, modes, categoryIcons, visitColors, openRoutePathLimit, type Coords, type Library, type Point, type Route, type SavedPoint, type Trip } from './model.ts'
+import { googleLink, myMapsExportUrl } from './links.ts'
 import { validOpenRouteKey } from './openrouteservice.ts'
 
 const maxFile = 25 * 1024 * 1024
@@ -85,6 +85,108 @@ function placemarkPoints(mark: Element) {
     .map(coords => ({ name: name.slice(0, 180), coords })))
 }
 
+function placemarkTracks(mark: Element) {
+  const tracks = descendants(mark, 'LineString').map(node => kmlCoords(content(node, 'coordinates')))
+  for (const track of descendants(mark, 'Track')) {
+    tracks.push(localChildren(track, 'coord').flatMap(node => {
+      const [lng, lat] = (node.textContent?.trim() ?? '').split(/\s+/)
+      const point = geo(lat, lng)
+      return point ? [point] : []
+    }))
+  }
+  return tracks.filter(track => track.length > 1)
+}
+
+function trackDistance(a: Coords, b: Coords) {
+  const radians = Math.PI / 180
+  const chord = Math.sin((b.lat - a.lat) * radians / 2) ** 2 +
+    Math.cos(a.lat * radians) * Math.cos(b.lat * radians) * Math.sin((b.lng - a.lng) * radians / 2) ** 2
+  return 12742 * Math.asin(Math.sqrt(Math.min(1, chord)))
+}
+
+const plainNotes = (value: string) => value.replace(/<\/?(?:br|p|div|li)\b[^>]*>/gi, '\n').replace(/<[^>]*>/g, '').trim()
+export type MyMapsTrip = { trip: Trip; routes: Route[]; visits: SavedPoint[] }
+
+export async function importMyMapsTrip(file: File): Promise<MyMapsTrip> {
+  const root = await readGeoDocument(file)
+  if (root.localName !== 'kml' || descendants(root, 'parsererror').length) {
+    throw new Error('O mapa não devolveu um KML válido. Confirma o acesso ou usa o ficheiro exportado.')
+  }
+  if (descendants(root, 'NetworkLink').length) throw new Error('Exporta uma cópia KML/KMZ com os dados do mapa, sem ligações externas.')
+  const doc = descendants(root, 'Document')[0] ?? root
+  const trip = { ...newTrip(), name: (content(doc, 'name') || 'Viagem do My Maps').slice(0, 180),
+    description: plainNotes(content(doc, 'description')).slice(0, 10000), status: 'Planeado' as const }
+  const routes: Route[] = [], visits: SavedPoint[] = [], notes: string[] = []
+  const palette = Object.keys(visitColors) as (keyof typeof visitColors)[]
+  const groups = [doc, ...descendants(doc, 'Folder')]
+  let nodeCount = 0, colorIndex = 0
+  for (const group of groups) {
+    const stage = group === doc ? '' : content(group, 'name').slice(0, 120)
+    const entries = localChildren(group, 'Placemark').map(mark => ({
+      name: content(mark, 'name'), notes: plainNotes(content(mark, 'description')),
+      tracks: placemarkTracks(mark), points: placemarkPoints(mark),
+    }))
+    const layerRoutes = entries.filter(entry => entry.tracks.length).map(entry => {
+      const route = imported(entry.name, entry.notes, entry.tracks, [], stage || trip.name)
+      const distance = entry.tracks.reduce((total, track) =>
+        total + track.slice(1).reduce((sum, point, index) => sum + trackDistance(track[index], point), 0), 0)
+      nodeCount += entry.tracks.reduce((sum, track) => sum + track.length, 0)
+      return { ...route, tripId: trip.id, stage, distance: Math.round(distance * 10) / 10, status: 'Planeado' as const }
+    })
+    const endpoints = layerRoutes.length === 1 ? [layerRoutes[0].origin, layerRoutes[0].destination] : []
+    const color = palette[colorIndex % palette.length]
+    let hasVisits = false
+    for (const entry of entries) {
+      for (const point of entry.points) {
+        nodeCount++
+        const endpoint = endpoints.find(endpoint => endpoint.coords && trackDistance(endpoint.coords, point.coords) <= 0.015)
+        if (endpoint && point.name) {
+          endpoint.label = point.name
+        } else {
+          visits.push({ ...createEntity(), ...point, color, tripIds: [trip.id] })
+          hasVisits = true
+        }
+      }
+    }
+    const namedPoints = entries.filter(entry => entry.points.length)
+    if (namedPoints.length) {
+      notes.push([stage || 'Pontos do mapa', ...namedPoints.map(entry =>
+        `• ${entry.name || 'Ponto sem nome'}${entry.notes ? '\n' + entry.notes : ''}`)].join('\n'))
+    }
+    if (hasVisits) colorIndex++
+    routes.push(...layerRoutes)
+    if (routes.length > 300 || nodeCount > maxNodes) throw new Error('O mapa contém demasiados trajetos ou coordenadas.')
+  }
+  if (!routes.length && !visits.length) throw new Error('O mapa não contém trajetos ou pontos com coordenadas.')
+  trip.notes = notes.join('\n\n').slice(0, 12000)
+  routes.forEach((route, index) => { route.position = index })
+  return { trip, routes, visits }
+}
+
+export async function readMyMapsLink(input: string) {
+  const url = myMapsExportUrl(input)
+  if (!url) throw new Error('Cola um link completo do Google My Maps com o identificador do mapa.')
+  const response = await fetch(url, {
+    credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(20000),
+  }).catch(() => undefined)
+  if (!response?.ok || !response.body || !/xml|kml/i.test(response.headers.get('content-type') ?? '')) {
+    throw new Error('Não foi possível ler o link. Verifica se o mapa pode ser visto por quem tem o link, ou importa um KML/KMZ.')
+  }
+  const reader = response.body.getReader()
+  const parts: BlobPart[] = []
+  let size = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > maxFile) throw new Error('O ficheiro excede 25 MB.')
+      parts.push(new Uint8Array(value))
+    }
+  } finally { await reader.cancel().catch(() => undefined) }
+  return importMyMapsTrip(new File(parts, 'mapa.kml'))
+}
+
 export async function importSavedPoints(file: File) {
   const root = await readGeoDocument(file)
   if (root.localName !== 'kml') throw new Error('Escolhe um ficheiro KML ou KMZ válido.')
@@ -130,15 +232,7 @@ export async function importGeo(file: File) {
     const places: Point[] = []
     for (const mark of descendants(root, 'Placemark')) {
       const name = content(mark, 'name')
-      const geometry = descendants(mark, 'LineString').flatMap(node =>
-        localChildren(node, 'coordinates').map(coords => kmlCoords(coords.textContent?.trim() ?? '')))
-      for (const track of descendants(mark, 'Track')) {
-        geometry.push(localChildren(track, 'coord').flatMap(node => {
-          const [lng, lat] = (node.textContent?.trim() ?? '').split(/\s+/)
-          const point = geo(lat, lng)
-          return point ? [point] : []
-        }))
-      }
+      const geometry = placemarkTracks(mark)
       const points = placemarkPoints(mark).map(({ coords }) => asPoint(coords, name))
       if (geometry.some(track => track.length > 1)) routes.push(imported(name, content(mark, 'description'), geometry, points, fallback))
       else places.push(...points)
