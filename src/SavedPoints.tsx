@@ -84,6 +84,9 @@ export function PointEditor({ dialog, mapsEnabled, close, save }: {
     subtitle={editing ? 'Editar ponto' : undefined} close={dismiss} wide>
     <form className="form-shell" onSubmit={submit}>
       <div className="modal-body"><fieldset className="form-grid" disabled={busy}>
+        {dialog.kind === 'edit' && <nav className="actions full" aria-label="Abrir ponto">
+          <PointNavigation point={dialog.point} />
+        </nav>}
         {editing && <Field label="Nome (opcional)" wide><input value={name} onChange={event => setName(event.target.value)} maxLength={180} /></Field>}
         {editing && <fieldset className="full visit-colors">
           <legend>Cor do marcador</legend>
