@@ -11,17 +11,31 @@ type Marker = { coords: Coords; label: string; color?: string; id?: string; open
 type Line = { points: Coords[]; color: string; schematic: boolean }
 type MapData = { lines: Line[]; pins: Pin[]; points: Coords[] }
 type MapCamera = { zoom: number; offset: [number, number] }
+type MapOffset = MapCamera['offset']
+type DesktopPinchEvent = Event & { clientX?: number; clientY?: number; scale: number }
 const fittedCamera: MapCamera = { zoom: 1, offset: [0, 0] }
 const clampZoom = (zoom: number) => Math.min(16, Math.max(0.25, zoom))
 
-function pinchPosition(touches: TouchList, canvas: HTMLCanvasElement) {
-  const first = touches[0], second = touches[1]
+function pointerOffset(canvas: HTMLCanvasElement, clientX?: number, clientY?: number): MapOffset {
   const rect = canvas.getBoundingClientRect()
+  return [clientX === undefined ? 0 : clientX - rect.left - rect.width / 2,
+    clientY === undefined ? 0 : clientY - rect.top - rect.height / 2]
+}
+
+function pinchPosition(touches: Touch[], canvas: HTMLCanvasElement) {
+  const first = touches[0], second = touches[1]
   return {
-    x: (first.clientX + second.clientX) / 2 - rect.left - rect.width / 2,
-    y: (first.clientY + second.clientY) / 2 - rect.top - rect.height / 2,
+    center: pointerOffset(canvas, (first.clientX + second.clientX) / 2, (first.clientY + second.clientY) / 2),
     distance: Math.max(1, Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY)),
   }
+}
+
+function anchoredZoom(camera: MapCamera, zoomLimit: number, factor: number, start: MapOffset, end = start): MapCamera {
+  const initial = Math.min(camera.zoom, zoomLimit)
+  const zoom = clampZoom(Math.min(initial * factor, zoomLimit))
+  const ratio = Math.min(zoom, zoomLimit) / initial
+  const [x, y] = camera.offset
+  return { zoom, offset: [end[0] - (start[0] - x) * ratio, end[1] - (start[1] - y) * ratio] }
 }
 
 function getData(routes: Route[], calculated?: Computed, colors = mapColors): MapData {
@@ -48,11 +62,12 @@ function getData(routes: Route[], calculated?: Computed, colors = mapColors): Ma
   return { lines, pins, points: [...lines.flatMap(line => line.points), ...pins] }
 }
 
-function OfflineMap({ data, camera, setCamera, tilesEnabled, preview }: {
+function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded }: {
   data: MapData; camera: MapCamera; setCamera: Dispatch<SetStateAction<MapCamera>>
-  tilesEnabled: boolean; preview: boolean
+  tilesEnabled: boolean; preview: boolean; expanded: boolean
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const surfaceRef = useRef<HTMLDivElement>(null)
   const drag = useRef<{ pointerId: number; x: number; y: number; offset: MapCamera['offset'] } | null>(null)
   const { zoom, offset } = camera
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -118,39 +133,69 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview }: {
   useEffect(() => {
     if (!interactive) return
     const canvas = ref.current!
-    let start: { position: ReturnType<typeof pinchPosition>; camera: MapCamera; zoomLimit: number } | undefined
+    const surface = surfaceRef.current!
+    const touchesInMap = (event: TouchEvent) => Array.from(event.touches).filter(touch => surface.contains(touch.target as Node))
+    let touchStart: { position: ReturnType<typeof pinchPosition>; camera: MapCamera; zoomLimit: number } | undefined
+    let desktopStart: { center: MapOffset; camera: MapCamera; zoomLimit: number } | undefined
     // Leave single-finger scrolling to the browser and claim the gesture when a second finger joins.
-    const begin = (event: TouchEvent) => {
-      if (event.targetTouches.length < 2) { start = undefined; return }
+    const begin = (event: TouchEvent, touches = touchesInMap(event)) => {
+      if (touches.length < 2) { touchStart = undefined; return }
       if (event.cancelable) event.preventDefault()
       drag.current = null
-      start = { position: pinchPosition(event.targetTouches, canvas), ...latestView.current }
+      touchStart = { position: pinchPosition(touches, canvas), ...latestView.current }
     }
     const move = (event: TouchEvent) => {
-      if (event.targetTouches.length < 2) return
+      const touches = touchesInMap(event)
+      if (touches.length < 2) return
       if (event.cancelable) event.preventDefault()
-      if (!start) { begin(event); return }
-      const position = pinchPosition(event.targetTouches, canvas)
-      const zoom = clampZoom(start.camera.zoom * position.distance / start.position.distance)
-      const ratio = Math.min(zoom, start.zoomLimit) / Math.min(start.camera.zoom, start.zoomLimit)
-      const [x, y] = start.camera.offset
-      setCamera({ zoom, offset: [
-        position.x - (start.position.x - x) * ratio,
-        position.y - (start.position.y - y) * ratio,
-      ] })
+      if (!touchStart) { begin(event, touches); return }
+      const position = pinchPosition(touches, canvas)
+      setCamera(anchoredZoom(touchStart.camera, touchStart.zoomLimit, position.distance / touchStart.position.distance,
+        touchStart.position.center, position.center))
     }
-    const cancel = () => { start = undefined; drag.current = null }
-    canvas.addEventListener('touchstart', begin, { passive: false })
-    canvas.addEventListener('touchmove', move, { passive: false })
-    canvas.addEventListener('touchend', begin)
-    canvas.addEventListener('touchcancel', cancel)
+    const wheel = (event: WheelEvent) => {
+      if ((!expanded && !event.ctrlKey) || !event.deltaY) return
+      if (event.cancelable) event.preventDefault()
+      if (desktopStart || touchStart) return
+      const center = pointerOffset(canvas, event.clientX, event.clientY)
+      const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1)
+      const factor = Math.exp(Math.max(-0.7, Math.min(0.7, -pixels * (event.ctrlKey ? 0.012 : 0.0025))))
+      setCamera(current => anchoredZoom(current, latestView.current.zoomLimit, factor, center))
+    }
+    // Safari on Mac reports trackpad pinches as gesture events.
+    const beginDesktop = (event: Event) => {
+      if (event.cancelable) event.preventDefault()
+      const { clientX, clientY } = event as DesktopPinchEvent
+      if (!touchStart) desktopStart = { center: pointerOffset(canvas, clientX, clientY), ...latestView.current }
+    }
+    const moveDesktop = (event: Event) => {
+      if (event.cancelable) event.preventDefault()
+      const { scale } = event as DesktopPinchEvent
+      if (desktopStart && !touchStart && Number.isFinite(scale) && scale > 0) {
+        setCamera(anchoredZoom(desktopStart.camera, desktopStart.zoomLimit, scale, desktopStart.center))
+      }
+    }
+    const endDesktop = () => { desktopStart = undefined }
+    const cancel = () => { touchStart = undefined; drag.current = null }
+    surface.addEventListener('touchstart', begin, { passive: false })
+    surface.addEventListener('touchmove', move, { passive: false })
+    surface.addEventListener('touchend', begin, { passive: false })
+    surface.addEventListener('touchcancel', cancel)
+    surface.addEventListener('wheel', wheel, { passive: false })
+    surface.addEventListener('gesturestart', beginDesktop, { passive: false })
+    surface.addEventListener('gesturechange', moveDesktop, { passive: false })
+    surface.addEventListener('gestureend', endDesktop)
     return () => {
-      canvas.removeEventListener('touchstart', begin)
-      canvas.removeEventListener('touchmove', move)
-      canvas.removeEventListener('touchend', begin)
-      canvas.removeEventListener('touchcancel', cancel)
+      surface.removeEventListener('touchstart', begin)
+      surface.removeEventListener('touchmove', move)
+      surface.removeEventListener('touchend', begin)
+      surface.removeEventListener('touchcancel', cancel)
+      surface.removeEventListener('wheel', wheel)
+      surface.removeEventListener('gesturestart', beginDesktop)
+      surface.removeEventListener('gesturechange', moveDesktop)
+      surface.removeEventListener('gestureend', endDesktop)
     }
-  }, [interactive, setCamera])
+  }, [expanded, interactive, setCamera])
   const tiles: { id: string; url: string; left: number; top: number; size: number }[] = []
   if (showTiles && view) {
     const level = Math.max(0, Math.min(19, Math.floor(Math.log2(view.worldSize / 256))))
@@ -209,7 +254,7 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview }: {
       ctx.fillText(pin.text, x, y + 0.5)
     }
   }, [data, height, showTiles, view, width])
-  return <>
+  return <div className="offline-map" ref={surfaceRef}>
     {tiles.length > 0 && <div className="map-tiles" aria-hidden="true">
       {tiles.map(tile => <img key={tile.id} src={tile.url} alt="" draggable={false} decoding="async"
         referrerPolicy="strict-origin-when-cross-origin"
@@ -237,7 +282,7 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview }: {
         <span style={{ backgroundColor: pin.color }} aria-hidden="true">•</span>
       </button>
     })}
-  </>
+  </div>
 }
 
 export function MapPanel({ routes, markers, calculated, located, enabled, fullscreen = true, preview, onCalculate, autoCalculate = false, home }: {
@@ -370,6 +415,9 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
     if (googleVisible) map.current?.setMapTypeId(satellite ? 'satellite' : 'roadmap')
   }, [satellite, googleVisible])
   useEffect(() => {
+    if (googleVisible) map.current?.setOptions({ gestureHandling: expanded ? 'greedy' : 'cooperative' })
+  }, [expanded, googleVisible])
+  useEffect(() => {
     if (!expanded) return
     const close = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
@@ -393,7 +441,7 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
   </div>
   return <><div className={`map-frame ${expanded ? 'map-expanded' : ''} ${preview ? 'map-card-preview' : ''} ${home ? 'map-home' : ''}`}>
     <div ref={ref} className={`google-map ${googleVisible ? '' : 'map-hidden'}`} aria-label="Mapa Google interativo" />
-    {!googleVisible && <OfflineMap data={offline} camera={camera} setCamera={setCamera} tilesEnabled={streetTiles} preview={!!preview} />}
+    {!googleVisible && <OfflineMap data={offline} camera={camera} setCamera={setCamera} tilesEnabled={streetTiles} preview={!!preview} expanded={expanded} />}
     {!preview && <div className="map-context">
       {googleVisible ? 'Mapa Google' : offline.lines.some(line => line.schematic) ? 'Traçado esquemático' :
         showsOpenRoute ? 'Traçado calculado' : offline.lines.length ? 'Traçado guardado' : offline.points.length ? 'Pontos guardados' :
