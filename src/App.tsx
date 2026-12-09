@@ -19,12 +19,12 @@ import type { RecoverableKind } from './storage.ts'
 
 const navigation = [
   { key: 'inicio', label: 'Início', icon: House },
+  { key: 'pontos', label: 'Pontos guardados', icon: MapPinned },
   { key: 'trajetos', label: 'Trajetos', icon: RouteIcon },
   { key: 'viagens', label: 'Viagens', icon: Luggage },
-  { key: 'mapa', label: 'Mapa', icon: Map },
-  { key: 'pontos', label: 'Pontos guardados', icon: MapPinned },
-  { key: 'estatisticas', label: 'Estatísticas', icon: ChartColumnIncreasing },
   { key: 'favoritos', label: 'Favoritos', icon: Heart },
+  { key: 'mapa', label: 'Mapa', icon: Map },
+  { key: 'estatisticas', label: 'Estatísticas', icon: ChartColumnIncreasing },
   { key: 'definicoes', label: 'Definições', icon: Settings2 },
 ] as const
 const mobilePrimary = navigation.slice(0, 4)
