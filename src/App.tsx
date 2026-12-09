@@ -292,6 +292,10 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   else if (page === 'trajetos' || page === 'favoritos') content = <RouteLibrary key={page} routes={routes} categories={categories}
     trips={trips} favorites={page === 'favoritos'} layout={settings.layout} mapsEnabled={mapsEnabled} onLayout={onLayout} actions={routeActions} onCsv={onCsv} />
   else if (page === 'viagens' && trip) content = <TripDetail key={trip.id} trip={trip} routes={routes} actions={routeActions} setStatus={setTripStatus}
+    importMap={async ({ routes, visits }) => {
+      const count = await storage.addMapToTrip(trip.id, routes, visits)
+      notify(count ? 'Mapa adicionado à viagem.' : 'Os trajetos e pontos deste mapa já estão na viagem.')
+    }}
     savedPoints={savedPoints} savePoints={(points, expected) => savePoints(points, expected, trip.id)}
     setVisitPoints={async (pointIds, include) => {
       await storage.setVisitPoints(trip.id, pointIds, include)

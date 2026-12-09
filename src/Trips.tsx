@@ -43,7 +43,9 @@ export function TripLibrary({ trips, routes, add, view, edit, remove, setStatus,
   </>
 }
 
-function MyMapsImport({ close, save }: { close: () => void; save: (data: MyMapsTrip) => Promise<void> }) {
+function MyMapsImport({ close, save, tripName }: {
+  close: () => void; save: (data: MyMapsTrip) => Promise<void>; tripName?: string
+}) {
   const [link, setLink] = useState('')
   const [data, setData] = useState<MyMapsTrip>()
   const [name, setName] = useState('')
@@ -63,13 +65,13 @@ function MyMapsImport({ close, save }: { close: () => void; save: (data: MyMapsT
     setData(preview)
     setName(preview.trip.name)
   }
-  return <Modal title="Importar do My Maps" close={cancel} wide>
+  return <Modal title="Importar do My Maps" subtitle={tripName ? `Adicionar a «${tripName}»` : undefined} close={cancel} wide>
     <form className="form-shell" onSubmit={event => {
       event.preventDefault()
       void run(async () => {
         if (!data) { await load(() => readMyMapsLink(link)); return }
-        if (!name.trim()) throw new Error('Introduz um nome para a viagem.')
-        await save({ ...data, trip: { ...data.trip, name: name.trim() } })
+        if (!tripName && !name.trim()) throw new Error('Introduz um nome para a viagem.')
+        await save(tripName ? data : { ...data, trip: { ...data.trip, name: name.trim() } })
         close()
       })
     }}>
@@ -86,8 +88,8 @@ function MyMapsImport({ close, save }: { close: () => void; save: (data: MyMapsT
             }} />
           </label></div>
         </> : <div className="my-maps-preview">
-          <Field label="Nome da viagem"><input value={name} onChange={event => setName(event.target.value)}
-            required maxLength={180} disabled={busy} /></Field>
+          {!tripName && <Field label="Nome da viagem"><input value={name} onChange={event => setName(event.target.value)}
+            required maxLength={180} disabled={busy} /></Field>}
           <p role="status">{data.routes.length} {data.routes.length === 1 ? 'trajeto' : 'trajetos'} · {data.visits.length} {data.visits.length === 1 ? 'ponto de visita' : 'pontos de visita'}</p>
           {!!data.routes.length && <details open><summary>Trajetos</summary>
             <ul>{data.routes.map(route => <li key={route.id}>{route.name} · {km(route.distance)}</li>)}</ul>
@@ -101,8 +103,8 @@ function MyMapsImport({ close, save }: { close: () => void; save: (data: MyMapsT
       <div className="modal-foot">
         {error && <p className="error" role="alert">{error}</p>}
         <button className="button secondary" type="button" onClick={cancel} disabled={busy}>Cancelar</button>
-        <button className="button primary" type="submit" disabled={busy || (data ? !name.trim() : !link.trim())}>
-          {busy ? data ? 'A criar…' : 'A ler o mapa…' : data ? 'Criar viagem' : 'Pré-visualizar'}
+        <button className="button primary" type="submit" disabled={busy || (data ? !tripName && !name.trim() : !link.trim())}>
+          {busy ? (data ? 'A guardar…' : 'A ler o mapa…') : data ? (tripName ? 'Adicionar à viagem' : 'Criar viagem') : 'Pré-visualizar'}
         </button>
       </div>
     </form>
@@ -190,19 +192,21 @@ function AddVisitPoints({ available, add, create, close }: {
 }
 
 export function TripDetail({ trip, routes, actions, mapsEnabled, addExisting, edit, remove, reorder, setStatus,
-  savedPoints, savePoints, setVisitPoints }: {
+  savedPoints, savePoints, setVisitPoints, importMap }: {
   trip: Trip; routes: Route[]; actions: RouteActions; mapsEnabled: boolean
   addExisting: (route: Route) => Promise<void>
   edit: () => void; remove: () => void; reorder: (routes: Route[]) => void
   setStatus: (trip: Trip, status: Status) => Promise<void>
   savedPoints: SavedPoint[]; savePoints: (points: SavedPoint[], expected?: string) => Promise<void>
   setVisitPoints: (ids: string[], include: boolean) => Promise<void>
+  importMap: (data: MyMapsTrip) => Promise<void>
 }) {
   const legs = useMemo(() => tripRoutes(routes, trip.id), [routes, trip.id])
   const [dragging, setDragging] = useState('')
   const [dropAt, setDropAt] = useState('')
   const [showMap, setShowMap] = useState(true)
   const [showSavedRoutes, setShowSavedRoutes] = useState(false)
+  const [showImport, setShowImport] = useState(false)
   const [showVisitPicker, setShowVisitPicker] = useState(false)
   const [pointDialog, setPointDialog] = useState<PointDialog>()
   const [visitError, setVisitError] = useState('')
@@ -241,6 +245,7 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, addExisting, ed
     </section>
     <section className="trip-stages">
       <div className="section-line"><h2>Trajetos e etapas</h2><div className="actions">
+        <button className="button secondary" onClick={() => setShowImport(true)}><Link2 size={17} /> Importar do My Maps</button>
         <button className="button secondary" onClick={() => setShowSavedRoutes(true)}><FolderOpen size={17} /> Adicionar trajeto guardado</button>
         <button className="button secondary" onClick={() => setShowVisitPicker(true)}><MapPin size={17} /> Adicionar pontos de visita</button>
         {hasMapData && <button className="button secondary" onClick={() => setShowMap(!showMap)}>
@@ -289,6 +294,8 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, addExisting, ed
     </section>}
     {showSavedRoutes && <AddSavedRoute available={routes.filter(route => route.tripId !== trip.id).sort((a, b) => a.name.localeCompare(b.name, 'pt-PT'))}
       add={addExisting} close={() => setShowSavedRoutes(false)} />}
+    {showImport && <MyMapsImport tripName={trip.name} close={() => setShowImport(false)}
+      save={async data => { await importMap(data); setShowMap(true) }} />}
     {showVisitPicker && <AddVisitPoints available={savedPoints.filter(point => !point.tripIds?.includes(trip.id))
       .sort((a, b) => savedPointName(a).localeCompare(savedPointName(b), 'pt-PT'))}
       add={async ids => { await setVisitPoints(ids, true); setShowMap(true) }} close={() => setShowVisitPicker(false)}

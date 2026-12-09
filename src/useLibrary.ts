@@ -177,6 +177,39 @@ export function useLibrary(account?: string, authenticated = false) {
     })
     if (saved) void sync()
   }
+  const addMapToTrip = async (tripId: string, routes: Route[], visits: SavedPoint[]) => {
+    let count = 0
+    await update(state => {
+      const trip = state[entryKey('trips', tripId)]?.value
+      if (!trip || trip.deleted) throw new Error('Esta viagem já não está disponível.')
+      const library = libraryFrom(state)
+      const routeKey = (route: Route) => JSON.stringify([route.name, route.tracks])
+      const pointKey = (point: SavedPoint) => JSON.stringify([point.name, point.coords.lat, point.coords.lng])
+      const stages = library.routes.filter(route => !route.deleted && route.tripId === tripId)
+      const routeKeys = new Set(stages.map(routeKey))
+      const pointKeys = new Set(library.saved_points.filter(point => !point.deleted && point.tripIds?.includes(tripId)).map(pointKey))
+      const changes: Change[] = []
+      let position = stages.reduce((last, route) => Math.max(last, route.position), Date.now())
+      for (const route of routes) {
+        const key = routeKey(route)
+        if (routeKeys.has(key)) continue
+        routeKeys.add(key)
+        const value: Route = { ...route, tripId, position: ++position }
+        changes.push({ kind: 'routes', value })
+      }
+      for (const point of visits) {
+        const key = pointKey(point)
+        if (pointKeys.has(key)) continue
+        pointKeys.add(key)
+        const value: SavedPoint = { ...point, tripIds: [tripId] }
+        changes.push({ kind: 'saved_points', value })
+      }
+      count = changes.length
+      saveChanges(state, changes, !!account)
+    })
+    if (count) void sync()
+    return count
+  }
   const setVisitPoints = async (tripId: string, pointIds: string[], include: boolean) => {
     await update(state => {
       const trip = state[entryKey('trips', tripId)]?.value
@@ -227,7 +260,7 @@ export function useLibrary(account?: string, authenticated = false) {
     return count
   }
   return {
-    ready, library: libraryFrom(state), save, saveChecked, patchRoute, saveRoadEstimate, addRouteToTrip, setVisitPoints, removeItem, restoreItem,
+    ready, library: libraryFrom(state), save, saveChecked, patchRoute, saveRoadEstimate, addRouteToTrip, addMapToTrip, setVisitPoints, removeItem, restoreItem,
     touchRoute: (id: string) => patchRoute(id, { lastOpened: new Date().toISOString() }), resolve, sync, importDevice, status,
     conflicts: Object.values(state).filter(entry => entry.conflict),
     pending: Object.values(state).filter(entry => entry.mutation && !entry.conflict).length,

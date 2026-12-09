@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ChevronDown, ChevronUp, ExternalLink, Link2, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { interpretLink, canResolveShortLinks, compute, hasServerFunctions, routeKey, type Computed } from './google.ts'
-import { googleLink, isShortLink } from './links.ts'
+import { googleLink, isShortLink, myMapsExportUrl } from './links.ts'
 import { categoryIcons, clearStaleOpenRoute, coordinates, currentOpenRoute, duration, km, modes, newPoint, openUrl, pointName, pointValue, statuses, today, travelSummary, withOpenRoute, type Category, type CategoryIcon, type Mode, type Point, type Route, type Status, type Trip } from './model.ts'
 import { calculateOpenRoute, identifyLocality, needsRoadCalculation, openRouteKey } from './openrouteservice.ts'
 import { MapPanel } from './MapPanel.tsx'
@@ -77,6 +77,7 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
     void run('save', async () => {
       const link = route.originalUrl.trim()
       if (!route.name.trim()) throw new Error('Introduz um nome para o trajeto.')
+      if (myMapsExportUrl(link)) throw new Error('Para usar um link do My Maps, abre a viagem e escolhe «Importar do My Maps».')
       if (link && !googleLink(link)) throw new Error('Introduz um link HTTPS válido do Google Maps.')
       if (route.waypoints.some(point => !pointValue(point))) throw new Error('Preenche ou remove os pontos de passagem em branco.')
       const alreadyImported = route.source === 'file'
@@ -120,6 +121,7 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
     setFeedback('')
     setLocalityFeedback('')
     const link = input.trim()
+    if (myMapsExportUrl(link)) throw new Error('Para usar um link do My Maps, abre a viagem e escolhe «Importar do My Maps».')
     const full = googleLink(link)
     if (expanded) {
       if (!full || isShortLink(full)) throw new Error('Cola o endereço completo da barra do navegador depois de abrir o link curto.')
