@@ -1,23 +1,35 @@
 import { useMemo, useState } from 'react'
-import { CalendarDays, ChevronDown, ChevronUp, Clock3, FileUp, FolderOpen, GripVertical, Link2, Luggage, MapPin, Pencil, Plus, Route as RouteIcon, Trash2 } from 'lucide-react'
+import { CalendarDays, ChevronDown, ChevronUp, Clock3, FileUp, FolderOpen, GripVertical, Link2, Luggage, MapPin, Pencil, Plus, Route as RouteIcon, Search, Trash2 } from 'lucide-react'
 import { MapPanel, mapColors } from './MapPanel.tsx'
 import { OpenGoogle, type RouteActions } from './Routes.tsx'
 import { PointEditor, PointNavigation, savedPointName, visitMarker, type PointDialog } from './SavedPoints.tsx'
 import { duration, formatDate, km, normalize, pointName, sum, tripRoutes, visitColors, type Route, type SavedPoint, type Status, type Trip } from './model.ts'
-import { ActionMenu, Cover, Empty, Field, Modal, PageTitle, StatusPicker } from './ui.tsx'
+import { ActionMenu, ArchiveAction, ArchiveToggle, Cover, Empty, Field, Modal, PageTitle, StatusPicker } from './ui.tsx'
 import { importMyMapsTrip, readMyMapsLink, type MyMapsTrip } from './transfer.ts'
 
-export function TripLibrary({ trips, routes, add, view, edit, remove, setStatus, importMap }: {
+export function TripLibrary({ trips, routes, add, view, edit, remove, archive, setStatus, importMap }: {
   trips: Trip[]; routes: Route[]; add: () => void; view: (trip: Trip) => void; edit: (trip: Trip) => void; remove: (trip: Trip) => void
   setStatus: (trip: Trip, status: Status) => Promise<void>
+  archive: (trip: Trip) => void
   importMap: (data: MyMapsTrip) => Promise<void>
 }) {
   const [showImport, setShowImport] = useState(false)
-  const ordered = [...trips].sort((a, b) => (a.start || '9999').localeCompare(b.start || '9999') || a.name.localeCompare(b.name))
+  const [showArchive, setShowArchive] = useState(false)
+  const [search, setSearch] = useState('')
+  const query = normalize(search.trim())
+  const available = trips.filter(trip => !!trip.archived === showArchive)
+  const ordered = available.filter(trip => normalize(trip.name).includes(query) || normalize(trip.destination).includes(query))
+    .sort((a, b) => (a.start || '9999').localeCompare(b.start || '9999') || a.name.localeCompare(b.name))
   return <>
     <PageTitle title="Viagens" detail="Organiza os teus trajetos por viagem, dia ou etapa."
-      actions={<><button className="button secondary" onClick={() => setShowImport(true)}><Link2 size={17} /> Importar do My Maps</button>
+      actions={<>
+        {(showArchive || trips.some(trip => trip.archived)) && <ArchiveToggle showing={showArchive} toggle={() => setShowArchive(!showArchive)} />}
+        <button className="button secondary" onClick={() => setShowImport(true)}><Link2 size={17} /> Importar do My Maps</button>
         <button className="button primary" onClick={add}><Plus size={18} /> Nova viagem</button></>} />
+    {!!available.length && <div className="library-toolbar panel">
+      <label className="search-box"><Search size={18} aria-hidden="true" /><input type="search" aria-label="Pesquisar viagens"
+        placeholder="Pesquisar viagens…" value={search} onChange={event => setSearch(event.target.value)} /></label>
+    </div>}
     {ordered.length ? <div className="trip-grid">{ordered.map(trip => {
       const legs = tripRoutes(routes, trip.id)
       return <article className="trip-card panel" key={trip.id}>
@@ -28,6 +40,7 @@ export function TripLibrary({ trips, routes, add, view, edit, remove, setStatus,
             <StatusPicker status={trip.status} label={`Estado da viagem ${trip.name}`} onChange={status => setStatus(trip, status)} />
             <ActionMenu label={`Ações de ${trip.name}`}>
               <button type="button" onClick={() => edit(trip)} aria-label={`Editar viagem ${trip.name}`}><Pencil size={16} /> Editar viagem</button>
+              <ArchiveAction archived={trip.archived} onClick={() => archive(trip)} />
               <button type="button" className="danger-text" onClick={() => remove(trip)}
                 aria-label={`Eliminar viagem ${trip.name}`}><Trash2 size={16} /> Eliminar viagem</button>
             </ActionMenu>
@@ -37,8 +50,10 @@ export function TripLibrary({ trips, routes, add, view, edit, remove, setStatus,
           <p><RouteIcon size={15} />{legs.length} {legs.length === 1 ? 'trajeto' : 'trajetos'} · {km(legs.some(leg => leg.distance !== undefined) ? sum(legs, 'distance') : undefined)}</p>
         </div>
       </article>
-    })}</div> : <div className="panel"><Empty icon={<Luggage size={24} />} title="Ainda não tens viagens"
-      text="Cria uma viagem e associa os trajetos que queres incluir." action="Nova viagem" onAction={add} /></div>}
+    })}</div> : <div className="panel">{available.length || showArchive
+      ? <Empty icon={<Luggage size={24} />} title={available.length ? 'Não há viagens com essa pesquisa.' : 'Sem viagens arquivadas'} />
+      : <Empty icon={<Luggage size={24} />} title="Ainda não tens viagens"
+        text="Cria uma viagem e associa os trajetos que queres incluir." action="Nova viagem" onAction={add} />}</div>}
     {showImport && <MyMapsImport close={() => setShowImport(false)} save={importMap} />}
   </>
 }
@@ -191,11 +206,11 @@ function AddVisitPoints({ available, add, create, close }: {
   </Modal>
 }
 
-export function TripDetail({ trip, routes, actions, mapsEnabled, addExisting, edit, remove, reorder, setStatus,
+export function TripDetail({ trip, routes, actions, mapsEnabled, addExisting, edit, remove, archive, reorder, setStatus,
   savedPoints, savePoints, setVisitPoints, importMap }: {
   trip: Trip; routes: Route[]; actions: RouteActions; mapsEnabled: boolean
   addExisting: (route: Route) => Promise<void>
-  edit: () => void; remove: () => void; reorder: (routes: Route[]) => void
+  edit: () => void; remove: () => void; archive: () => void; reorder: (routes: Route[]) => void
   setStatus: (trip: Trip, status: Status) => Promise<void>
   savedPoints: SavedPoint[]; savePoints: (points: SavedPoint[], expected?: string) => Promise<void>
   setVisitPoints: (ids: string[], include: boolean) => Promise<void>
@@ -226,6 +241,7 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, addExisting, ed
   return <>
     <PageTitle title={trip.name} detail={trip.destination} actions={<ActionMenu label={`Ações de ${trip.name}`}>
       <button type="button" onClick={edit}><Pencil size={16} /> Editar viagem</button>
+      <ArchiveAction archived={trip.archived} onClick={archive} />
       <button type="button" className="danger-text" onClick={remove}><Trash2 size={16} /> Eliminar viagem</button>
     </ActionMenu>} />
     <section className="panel details-panel">
@@ -292,11 +308,11 @@ export function TripDetail({ trip, routes, actions, mapsEnabled, addExisting, ed
         </div>
       </li>)}</ul>
     </section>}
-    {showSavedRoutes && <AddSavedRoute available={routes.filter(route => route.tripId !== trip.id).sort((a, b) => a.name.localeCompare(b.name, 'pt-PT'))}
+    {showSavedRoutes && <AddSavedRoute available={routes.filter(route => !route.archived && route.tripId !== trip.id).sort((a, b) => a.name.localeCompare(b.name, 'pt-PT'))}
       add={addExisting} close={() => setShowSavedRoutes(false)} />}
     {showImport && <MyMapsImport tripName={trip.name} close={() => setShowImport(false)}
       save={async data => { await importMap(data); setShowMap(true) }} />}
-    {showVisitPicker && <AddVisitPoints available={savedPoints.filter(point => !point.tripIds?.includes(trip.id))
+    {showVisitPicker && <AddVisitPoints available={savedPoints.filter(point => !point.archived && !point.tripIds?.includes(trip.id))
       .sort((a, b) => savedPointName(a).localeCompare(savedPointName(b), 'pt-PT'))}
       add={async ids => { await setVisitPoints(ids, true); setShowMap(true) }} close={() => setShowVisitPicker(false)}
       create={() => { setShowVisitPicker(false); setPointDialog({ kind: 'paste' }) }} />}

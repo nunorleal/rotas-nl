@@ -4,7 +4,7 @@ import { pointUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { coordinates, createEntity, normalize, visitColors, type Route, type SavedPoint } from './model.ts'
 import { importSavedPoints } from './transfer.ts'
-import { ActionMenu, Empty, Field, Modal, PageTitle } from './ui.tsx'
+import { ActionMenu, ArchiveAction, ArchiveToggle, Empty, Field, Modal, PageTitle } from './ui.tsx'
 
 type PointDraft = Pick<SavedPoint, 'name' | 'coords'>
 const noRoutes: Route[] = []
@@ -130,16 +130,18 @@ export function PointEditor({ dialog, mapsEnabled, close, save }: {
   </Modal>
 }
 
-export function SavedPoints({ points, mapsEnabled, save, remove, createRoute }: {
+export function SavedPoints({ points: allPoints, mapsEnabled, save, remove, archive, createRoute }: {
   points: SavedPoint[]; mapsEnabled: boolean
   save: (points: SavedPoint[], expected?: string) => Promise<void>
-  remove: (point: SavedPoint) => void; createRoute: (points: SavedPoint[]) => void
+  remove: (point: SavedPoint) => void; archive: (point: SavedPoint) => void; createRoute: (points: SavedPoint[]) => void
 }) {
   const [dialog, setDialog] = useState<PointDialog>()
   const [selection, setSelection] = useState<string[]>([])
   const [search, setSearch] = useState('')
   const [fileBusy, setFileBusy] = useState(false)
   const [error, setError] = useState('')
+  const [showArchive, setShowArchive] = useState(false)
+  const points = useMemo(() => allPoints.filter(point => !!point.archived === showArchive), [allPoints, showArchive])
   const byId = new Map(points.map(point => [point.id, point]))
   const selected = selection.flatMap(id => {
     const point = byId.get(id)
@@ -152,7 +154,11 @@ export function SavedPoints({ points, mapsEnabled, save, remove, createRoute }: 
     coordinateText(point).includes(search.trim()))
     .sort((a, b) => savedPointName(a).localeCompare(savedPointName(b), 'pt'))
   return <>
-    <PageTitle title="Pontos guardados" actions={<>
+    <PageTitle title="Pontos" actions={<>
+      {(showArchive || allPoints.some(point => point.archived)) && <ArchiveToggle showing={showArchive} toggle={() => {
+        setShowArchive(!showArchive)
+        setSelection([])
+      }} />}
       <label className="button secondary upload"><FileUp size={17} />{fileBusy ? 'A ler ficheiro…' : 'Importar KML/KMZ'}
         <input type="file" accept=".kml,.kmz" disabled={fileBusy} onChange={async event => {
           const file = event.currentTarget.files?.[0]
@@ -198,13 +204,14 @@ export function SavedPoints({ points, mapsEnabled, save, remove, createRoute }: 
             <PointNavigation point={point} />
             <ActionMenu label={`Opções de ${label}`}>
               <button type="button" onClick={() => setDialog({ kind: 'edit', point })}><Pencil size={16} /> Editar</button>
+              <ArchiveAction archived={point.archived} onClick={() => archive(point)} />
               <button type="button" className="danger-text" onClick={() => remove(point)}><Trash2 size={16} /> Eliminar</button>
             </ActionMenu>
           </div>
         </li>
       })}</ul> : <Empty title="Não há pontos com essa pesquisa." />}
-    </> : <div className="panel"><Empty icon={<MapPin />} title="Ainda não tens pontos guardados."
-      text="Cola coordenadas ou importa marcadores exportados do Google My Maps." /></div>}
+    </> : <div className="panel"><Empty icon={<MapPin />} title={showArchive ? 'Sem pontos arquivados' : 'Ainda não tens pontos guardados'}
+      text={showArchive ? undefined : 'Cola coordenadas ou importa marcadores exportados do Google My Maps.'} /></div>}
     {dialog && <PointEditor dialog={dialog} mapsEnabled={mapsEnabled} save={save} close={() => setDialog(undefined)} />}
   </>
 }

@@ -305,7 +305,9 @@ const coords = (value: unknown) => object(value) && typeof value.lat === 'number
 const point = (value: unknown): value is Point => object(value) && id(value.id) && stringFields(value, ['label']) &&
   optionalNumber(value.km) && optionalNumber(value.min) && (value.coords === undefined || coords(value.coords))
 const entity = (value: unknown): value is Record<string, unknown> => object(value) && id(value.id) &&
-  stamp(value.createdAt) && stamp(value.updatedAt) && (value.deleted === undefined || typeof value.deleted === 'boolean')
+  stamp(value.createdAt) && stamp(value.updatedAt) &&
+  (value.deleted === undefined || typeof value.deleted === 'boolean') &&
+  (value.archived === undefined || typeof value.archived === 'boolean')
 const named = (value: Record<string, unknown>) => typeof value.name === 'string' && !!value.name.trim() && value.name.length <= 180
 
 export async function readBackup(file: File): Promise<{ library: Library; openrouteserviceKey?: string }> {

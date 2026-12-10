@@ -19,7 +19,7 @@ import type { RecoverableKind } from './storage.ts'
 
 const navigation = [
   { key: 'inicio', label: 'Início', icon: House },
-  { key: 'pontos', label: 'Pontos guardados', icon: MapPinned },
+  { key: 'pontos', label: 'Pontos', icon: MapPinned },
   { key: 'trajetos', label: 'Trajetos', icon: RouteIcon },
   { key: 'viagens', label: 'Viagens', icon: Luggage },
   { key: 'favoritos', label: 'Favoritos', icon: Heart },
@@ -104,6 +104,8 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   const { page, id, accessLinkError } = location
   const { library } = storage
   const routes = active(library.routes).map(recoverLinkCoordinates), trips = active(library.trips), categories = categoriesFor(library)
+  const visibleRoutes = routes.filter(route => !route.archived)
+  const visibleTrips = trips.filter(trip => !trip.archived)
   const savedPoints = active(library.saved_points)
   const settings = library.user_settings.find(value => value.id === defaultSettings.id && !value.deleted) ?? defaultSettings
   const route = routes.find(route => route.id === id)
@@ -164,6 +166,9 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     try { await operation; if (message) notify(message) }
     catch (error) { notify(error instanceof Error ? error.message : 'A alteração não pôde ser guardada.', true) }
   }
+  const toggleArchive = (kind: Parameters<typeof storage.setArchived>[0], item: { id: string; archived?: boolean }) =>
+    void persist(item.archived ? 'Retirado do arquivo.' : 'Movido para o arquivo.',
+      storage.setArchived(kind, item.id, !item.archived))
   const setSettings = (patch: Partial<Settings>) => void persist('', storage.save({ kind: 'user_settings', value: { ...settings, ...patch } }))
   const savePoints = async (points: SavedPoint[], expected?: string, tripId?: string) => {
     if (expected !== undefined) await storage.saveChecked({ kind: 'saved_points', value: points[0] }, expected)
@@ -177,6 +182,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   const addTrip = () => setEditor({ kind: 'trip', value: newTrip(), editing: false })
   const routeActions: RouteActions = {
     view: route => go('trajetos', route.id),
+    archive: route => toggleArchive('routes', route),
     edit: route => setEditor({ kind: 'route', value: route, editing: true }),
     duplicate: route => {
       setEditor({ kind: 'route', value: duplicateRoute(route), editing: false })
@@ -283,7 +289,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   let content: ReactNode
   if (!storage.ready) content = <div className="panel"><Empty title={storage.status === 'Armazenamento indisponível' ?
     'Armazenamento indisponível' : 'A carregar a biblioteca…'} /></div>
-  else if (page === 'inicio') content = <Dashboard routes={routes} trips={trips} categories={categories} layout={settings.layout} mapsEnabled={mapsEnabled}
+  else if (page === 'inicio') content = <Dashboard routes={visibleRoutes} trips={visibleTrips} categories={categories} layout={settings.layout} mapsEnabled={mapsEnabled}
     onLayout={onLayout} actions={routeActions} addTrip={addTrip} openRoutes={() => go('trajetos')}
     openTrips={() => go('viagens')} openFavorites={() => go('favoritos')} openTrip={trip => go('viagens', trip.id)} setTripStatus={setTripStatus} />
   else if (page === 'trajetos' && route) content = <RouteDetail key={route.id} route={route} actions={routeActions}
@@ -292,6 +298,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   else if (page === 'trajetos' || page === 'favoritos') content = <RouteLibrary key={page} routes={routes} categories={categories}
     trips={trips} favorites={page === 'favoritos'} layout={settings.layout} mapsEnabled={mapsEnabled} onLayout={onLayout} actions={routeActions} onCsv={onCsv} />
   else if (page === 'viagens' && trip) content = <TripDetail key={trip.id} trip={trip} routes={routes} actions={routeActions} setStatus={setTripStatus}
+    archive={() => toggleArchive('trips', trip)}
     importMap={async ({ routes, visits }) => {
       const count = await storage.addMapToTrip(trip.id, routes, visits)
       notify(count ? 'Mapa adicionado à viagem.' : 'Os trajetos e pontos deste mapa já estão na viagem.')
@@ -313,7 +320,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       }))))
     }} />
   else if (page === 'viagens') content = <TripLibrary trips={trips} routes={routes} add={addTrip} view={trip => go('viagens', trip.id)} setStatus={setTripStatus}
-    edit={trip => setEditor({ kind: 'trip', value: trip, editing: true })} remove={removeTrip}
+    edit={trip => setEditor({ kind: 'trip', value: trip, editing: true })} remove={removeTrip} archive={trip => toggleArchive('trips', trip)}
     importMap={async ({ trip, routes, visits }) => {
       await storage.save({ kind: 'trips', value: trip },
         ...routes.map(value => ({ kind: 'routes' as const, value })),
@@ -323,7 +330,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     }} />
   else if (page === 'estatisticas') content = <Statistics routes={routes} categories={categories} trips={trips} />
   else if (page === 'pontos') content = <SavedPoints points={savedPoints} mapsEnabled={mapsEnabled}
-    save={savePoints}
+    save={savePoints} archive={point => toggleArchive('saved_points', point)}
     remove={point => setDeletion({
       title: 'Eliminar ponto', description: `Queres eliminar «${savedPointName(point)}» da biblioteca?`,
       confirm: async () => {
@@ -340,15 +347,15 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       } })
     }} />
   else if (page === 'mapa') {
-    const selected = routes.find(route => route.id === mapSelected)
-    const mapRoutes = selected ? [selected] : routes.filter(route => route.tracks.length ||
+    const selected = visibleRoutes.find(route => route.id === mapSelected)
+    const mapRoutes = selected ? [selected] : visibleRoutes.filter(route => route.tracks.length ||
       [route.origin, ...route.waypoints, route.destination].some(point => point.coords))
     content = <>
       <PageTitle title="Mapa" detail="Explora os teus percursos com coordenadas ou traçados guardados." actions={selected &&
         <button className="button secondary" onClick={() => routeActions.view(selected)}>Consultar percurso</button>} />
       <div className="map-select panel"><label htmlFor="map-route">Trajeto</label>
         <select id="map-route" value={selected?.id ?? ''} onChange={event => setMapSelected(event.target.value)}>
-          <option value="">Todos os trajetos</option>{routes.map(route => <option key={route.id} value={route.id}>{route.name}</option>)}
+          <option value="">Todos os trajetos</option>{visibleRoutes.map(route => <option key={route.id} value={route.id}>{route.name}</option>)}
         </select>{selected && <OpenGoogle route={selected} actions={routeActions} />}</div>
       <div className="overview-map"><MapPanel key={selected?.id ?? ''} routes={mapRoutes} enabled={mapsEnabled}
         onCalculate={selected ? routeActions.calculate : undefined} /></div>
@@ -413,7 +420,8 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       </details>
     </nav>
     {editor?.kind === 'route' && <RouteEditor key={editor.value.id} initial={editor.value} editing={editor.editing} categories={categories}
-      trips={trips} token={session?.access_token} mapsEnabled={mapsEnabled} onClose={close} onSave={async value => {
+      trips={trips.filter(trip => !trip.archived || trip.id === editor.value.tripId)}
+      token={session?.access_token} mapsEnabled={mapsEnabled} onClose={close} onSave={async value => {
         await storage.saveChecked({ kind: 'routes', value }, editor.editing ? editor.value.updatedAt : undefined)
         close(); notify(editor.editing ? 'Trajeto atualizado.' : 'Trajeto guardado.')
         if (navigator.onLine && openRouteKey() && needsRoadCalculation(value)) {

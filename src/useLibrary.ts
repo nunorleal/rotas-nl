@@ -232,6 +232,15 @@ export function useLibrary(account?: string, authenticated = false) {
     await update(state => deleteItem(state, kind, id, !!account))
     void sync()
   }
+  const setArchived = async (kind: 'routes' | 'trips' | 'saved_points', id: string, archived: boolean) => {
+    await update(state => {
+      const current = state[entryKey(kind, id)]?.value
+      if (!current || current.deleted) throw new Error('Este elemento já não está disponível.')
+      const value = { ...current, archived }
+      saveChanges(state, [{ kind, value }], !!account)
+    })
+    void sync()
+  }
   const restoreItem = async (kind: RecoverableKind, id: string) => {
     await update(state => recoverItem(state, kind, id, !!account))
     void sync()
@@ -260,7 +269,7 @@ export function useLibrary(account?: string, authenticated = false) {
     return count
   }
   return {
-    ready, library: libraryFrom(state), save, saveChecked, patchRoute, saveRoadEstimate, addRouteToTrip, addMapToTrip, setVisitPoints, removeItem, restoreItem,
+    ready, library: libraryFrom(state), save, saveChecked, patchRoute, saveRoadEstimate, addRouteToTrip, addMapToTrip, setVisitPoints, removeItem, restoreItem, setArchived,
     touchRoute: (id: string) => patchRoute(id, { lastOpened: new Date().toISOString() }), resolve, sync, importDevice, status,
     conflicts: Object.values(state).filter(entry => entry.conflict),
     pending: Object.values(state).filter(entry => entry.mutation && !entry.conflict).length,

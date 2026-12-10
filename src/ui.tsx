@@ -1,5 +1,5 @@
 import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { Bike, CarFront, Compass, Ellipsis, BriefcaseBusiness, Footprints, MapPin, Flag, Palmtree, X, ImagePlus, Plus, MapPinned, Mountain } from 'lucide-react'
+import { Archive, ArchiveRestore, Bike, CarFront, Compass, Ellipsis, BriefcaseBusiness, Footprints, MapPin, Flag, Palmtree, X, ImagePlus, Plus, MapPinned, Mountain } from 'lucide-react'
 import { statuses, type Category, type CategoryIcon, type Status } from './model.ts'
 import { readPhoto } from './transfer.ts'
 import { version } from '../package.json'
@@ -13,6 +13,17 @@ export const categoryIconLabels: Record<CategoryIcon, string> = {
   cycle: 'Bicicleta', foot: 'Pegadas', pin: 'Marcador', flag: 'Bandeira',
 }
 
+export function ArchiveToggle({ showing, toggle }: { showing: boolean; toggle: () => void }) {
+  return <button type="button" className="button secondary" onClick={toggle}>
+    <Archive size={16} />{showing ? 'Ver ativos' : 'Ver arquivo'}
+  </button>
+}
+
+export function ArchiveAction({ archived, onClick }: { archived?: boolean; onClick: () => void }) {
+  return <button type="button" onClick={onClick}>
+    {archived ? <><ArchiveRestore size={16} /> Desarquivar</> : <><Archive size={16} /> Arquivar</>}
+  </button>
+}
 export function Modal({ title, subtitle, children, close, wide = false }: {
   title: string; subtitle?: string; children: ReactNode; close: () => void; wide?: boolean
 }) {

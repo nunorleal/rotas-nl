@@ -457,7 +457,7 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
       preview={!!preview} expanded={expanded} viewZoomLimit={viewZoomLimit} labels={labels} />}
     {!preview && <div className="map-context">
       {googleVisible ? 'Mapa Google' : offline.lines.some(line => line.schematic) ? 'Traçado esquemático' :
-        showsOpenRoute ? 'Traçado calculado' : offline.lines.length ? 'Traçado guardado' : offline.points.length ? 'Pontos guardados' :
+        showsOpenRoute ? 'Traçado calculado' : offline.lines.length ? 'Traçado guardado' : offline.points.length ? 'Pontos' :
           error || (load ? 'A carregar o mapa…' : 'Sem mapa online')}
       {!googleVisible && offline.points.length > 0 && error && <small>{error}</small>}
     </div>}

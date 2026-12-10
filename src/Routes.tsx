@@ -4,7 +4,7 @@ import { browserKey, compute, geocodeAddress, hasServerFunctions, routeKey, type
 import { MapPanel } from './MapPanel.tsx'
 import { pointUrl } from './links.ts'
 import { currentOpenRoute, duration, formatDate, km, modes, normalize, openUrl, pointName, pointValue, statuses, type Category, type Coords, type Route, type Settings, type Status, type Trip } from './model.ts'
-import { ActionMenu, CategoryTag, Cover, Empty, PageTitle, StatusPicker } from './ui.tsx'
+import { ActionMenu, ArchiveAction, ArchiveToggle, CategoryTag, Cover, Empty, PageTitle, StatusPicker } from './ui.tsx'
 
 export type RouteActions = {
   view: (route: Route) => void
@@ -13,6 +13,7 @@ export type RouteActions = {
   favorite: (route: Route) => void
   setStatus: (route: Route, status: Status) => Promise<void>
   remove: (route: Route) => void
+  archive: (route: Route) => void
   share: (route: Route) => void
   opened: (route: Route) => void
   calculate: (routes: Route[]) => Promise<void>
@@ -42,6 +43,7 @@ export function RouteMenu({ route, actions, includeGoogle = false }: { route: Ro
     {options.map(option => <button type="button" key={option.label} disabled={option.disabled} onClick={option.act}>
       {option.icon}{option.label}
     </button>)}
+    <ArchiveAction archived={route.archived} onClick={() => actions.archive(route)} />
     <button type="button" className="danger-text" aria-label={`Eliminar trajeto ${route.name}`}
       onClick={() => actions.remove(route)}><Trash2 size={16} /> Eliminar trajeto</button>
   </ActionMenu>
@@ -122,7 +124,9 @@ export function RouteLibrary({ routes, categories, trips, favorites, layout, onL
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState(emptyFilters)
   const [sort, setSort] = useState('recent')
-  const available = favorites ? routes.filter(route => route.favorite) : routes
+  const [showArchive, setShowArchive] = useState(false)
+  const collection = favorites ? routes.filter(route => route.favorite) : routes
+  const available = collection.filter(route => !!route.archived === showArchive)
   const q = normalize(search.trim())
   const filtered = available.filter(route =>
     passesFilters(route, filters) && (!q || [
@@ -140,6 +144,7 @@ export function RouteLibrary({ routes, categories, trips, favorites, layout, onL
   return <>
     <PageTitle title={favorites ? 'Favoritos' : 'Trajetos'} detail={favorites ? 'Os percursos que queres ter sempre à mão.' : 'Consulta e organiza os percursos que guardaste.'}
       actions={<>
+        {(showArchive || collection.some(route => route.archived)) && <ArchiveToggle showing={showArchive} toggle={() => setShowArchive(!showArchive)} />}
         {filtered.length > 0 && <button className="button secondary" onClick={() => onCsv(filtered)}><FileDown size={17} /> Exportar CSV</button>}
       </>} />
     <div className="panel library-toolbar">
@@ -156,9 +161,9 @@ export function RouteLibrary({ routes, categories, trips, favorites, layout, onL
     </div>
     {filtered.length ? <><p className="results-count" role="status">{filtered.length} {filtered.length === 1 ? 'trajeto' : 'trajetos'}</p>
       <RouteCards routes={filtered} categories={categories} layout={layout} actions={actions} mapsEnabled={mapsEnabled} /></> :
-      <div className="panel"><Empty title={available.length ? 'Nenhum resultado' : favorites ? 'Sem favoritos' : 'Ainda não tens trajetos'}
+      <div className="panel"><Empty title={available.length ? 'Nenhum resultado' : showArchive ? 'Sem trajetos arquivados' : favorites ? 'Sem favoritos' : 'Ainda não tens trajetos'}
         icon={favorites ? <Heart size={24} /> : undefined}
-        text={available.length ? 'Experimenta outra pesquisa ou ajusta os filtros.' : favorites ? 'Marca os teus trajetos preferidos com um coração.' : 'Guarda um percurso do Google Maps ou introduz os dados manualmente.'}
+        text={available.length ? 'Experimenta outra pesquisa ou ajusta os filtros.' : showArchive ? undefined : favorites ? 'Marca os teus trajetos preferidos com um coração.' : 'Guarda um percurso do Google Maps ou introduz os dados manualmente.'}
         /></div>}
   </>
 }

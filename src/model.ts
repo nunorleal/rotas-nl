@@ -13,7 +13,7 @@ export type OpenRouteEstimate = {
 }
 export const openRoutePathLimit = 30000
 export type Point = { id: string; label: string; coords?: Coords; km?: number; min?: number }
-export type Entity = { id: string; createdAt: string; updatedAt: string; deleted?: boolean }
+export type Entity = { id: string; createdAt: string; updatedAt: string; deleted?: boolean; archived?: boolean }
 
 export type Route = Entity & {
   name: string
@@ -216,7 +216,7 @@ export function totals(routes: Route[]) {
   }
 }
 export function duplicateRoute(route: Route): Route {
-  const { removedTrip, removedCategory, ...source } = route
+  const { removedTrip, removedCategory, archived, ...source } = route
   return {
     ...source, ...createEntity(), name: `${route.name} (cópia)`, position: Date.now(),
     completed: '', lastOpened: undefined, status: 'Por planear',
