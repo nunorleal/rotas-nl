@@ -243,7 +243,7 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
           {statuses.map(status => <option key={status}>{status}</option>)}</select></Field>
         <div className="edit-section form-grid full">
           <div className="section-line full"><h3>Distância e tempo</h3>
-            {openUrl(route) && <a className="button secondary small" href={openUrl(route)}
+            {openUrl(route) && <a className="button primary small" href={openUrl(route)}
               target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Ver no Google Maps</a>}
           </div>
           <Field label="Distância total (km)"><input type="number" min="0" step="any" value={route.distance ?? ''}

@@ -23,10 +23,10 @@ export const visitMarker = (point: SavedPoint, open: () => void) => ({
 
 export function PointNavigation({ point }: { point: SavedPoint }) {
   return <>
-    <a className="button secondary small" href={pointUrl(coordinateText(point))} target="_blank" rel="noopener noreferrer">
+    <a className="button primary small" href={pointUrl(coordinateText(point))} target="_blank" rel="noopener noreferrer">
       <ExternalLink size={16} /> Google Maps
     </a>
-    <a className="button secondary small" href={wazeUrl(point)} target="_blank" rel="noopener noreferrer">
+    <a className="button primary small" href={wazeUrl(point)} target="_blank" rel="noopener noreferrer">
       <Navigation size={16} /> Waze
     </a>
   </>

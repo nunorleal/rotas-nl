@@ -19,11 +19,11 @@ export type RouteActions = {
   calculate: (routes: Route[]) => Promise<void>
   export: (route: Route, ext: 'gpx' | 'kml') => void
 }
-export function OpenGoogle({ route, actions, prominent = false }: { route: Route; actions: RouteActions; prominent?: boolean }) {
+export function OpenGoogle({ route, actions }: { route: Route; actions: RouteActions }) {
   const url = openUrl(route)
   return url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => actions.opened(route)}
     onAuxClick={event => { if (event.button === 1) actions.opened(route) }}
-    className={`button ${prominent ? 'primary' : 'secondary'} google-button`}><ExternalLink size={16} />Abrir no Google Maps</a>
+    className="button primary google-button"><ExternalLink size={16} />Abrir no Google Maps</a>
     : <button type="button" disabled className="button secondary google-button" title="Adiciona um link original ou partida e destino com até três pontos de passagem.">
       <ExternalLink size={16} />Abrir no Google Maps</button>
 }
@@ -190,7 +190,7 @@ export function RouteDetail({ route, category, trip, actions, token, mapsEnabled
     route.tracks.length ? 'Traçado original do ficheiro importado' : route.originalUrl ? 'Link original do Google Maps · pré-visualização dos pontos guardados' : 'Pontos introduzidos manualmente'
   return <>
     <PageTitle title={route.name} detail={source} actions={<>
-      <OpenGoogle route={route} actions={actions} prominent />
+      <OpenGoogle route={route} actions={actions} />
       <RouteMenu route={route} actions={actions} />
     </>} />
     <div className="detail-layout">
