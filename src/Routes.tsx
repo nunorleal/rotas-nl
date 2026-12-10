@@ -27,7 +27,7 @@ export function OpenGoogle({ route, actions, prominent = false }: { route: Route
     : <button type="button" disabled className="button secondary google-button" title="Adiciona um link original ou partida e destino com até três pontos de passagem.">
       <ExternalLink size={16} />Abrir no Google Maps</button>
 }
-export function RouteMenu({ route, actions, includeGoogle = false }: { route: Route; actions: RouteActions; includeGoogle?: boolean }) {
+export function RouteMenu({ route, actions }: { route: Route; actions: RouteActions }) {
   const options: { label: string; icon: ReactNode; act: () => void; disabled?: boolean }[] = [
     { label: 'Consultar detalhes', icon: <MapPinned size={16} />, act: () => actions.view(route) },
     { label: 'Duplicar', icon: <Copy size={16} />, act: () => actions.duplicate(route) },
@@ -38,7 +38,6 @@ export function RouteMenu({ route, actions, includeGoogle = false }: { route: Ro
     { label: 'Exportar KML', icon: <FileDown size={16} />, act: () => actions.export(route, 'kml') },
   ]
   return <ActionMenu label={`Ações de ${route.name}`}>
-    {includeGoogle && <OpenGoogle route={route} actions={actions} />}
     <button type="button" aria-label={`Editar trajeto ${route.name}`} onClick={() => actions.edit(route)}><Pencil size={16} /> Editar trajeto</button>
     {options.map(option => <button type="button" key={option.label} disabled={option.disabled} onClick={option.act}>
       {option.icon}{option.label}
@@ -73,7 +72,7 @@ export function RouteCards({ routes, categories, layout, actions, mapsEnabled }:
           <button className="text-button route-name" onClick={() => actions.view(route)}>{route.name}</button>
           <button className={`icon-button favorite ${route.favorite ? 'is-favorite' : ''}`} type="button" aria-pressed={route.favorite}
             aria-label={route.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'} onClick={() => actions.favorite(route)}><Heart size={18} /></button>
-          <RouteMenu route={route} actions={actions} includeGoogle />
+          <RouteMenu route={route} actions={actions} />
         </div>
         <p className="route-endpoints"><MapPin size={16} aria-hidden="true" />
           <span>{pointName(route.origin) || 'Partida'} · {pointName(route.destination) || 'Destino'}</span>
@@ -82,8 +81,11 @@ export function RouteCards({ routes, categories, layout, actions, mapsEnabled }:
           <span><RouteIcon size={15} />{km(route.distance)}</span><span><Clock3 size={15} />{duration(route.duration)}</span>
           <span><MapPin size={15} />{route.waypoints.length} {route.waypoints.length === 1 ? 'paragem' : 'passagens'}</span>
         </div>
-        <div className="route-tags"><CategoryTag category={category} />
-          <StatusPicker status={route.status} label={`Estado do trajeto ${route.name}`} onChange={status => actions.setStatus(route, status)} />
+        <div className="route-card-footer">
+          <div className="route-tags"><CategoryTag category={category} />
+            <StatusPicker status={route.status} label={`Estado do trajeto ${route.name}`} onChange={status => actions.setStatus(route, status)} />
+          </div>
+          <OpenGoogle route={route} actions={actions} />
         </div>
       </div>
     </article>
