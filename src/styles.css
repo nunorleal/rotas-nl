@@ -289,6 +289,8 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .overview-map .map-frame:not(.map-expanded) { height: min(66vh,690px); min-height: 340px; }
 .saved-points-map .map-frame:not(.map-expanded) { height: clamp(240px, 42vh, 460px); }
 .saved-points-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0 10px; }
+.point-filters { flex: 1; min-width: 0; }
+.point-filters select { flex: 1 1 8rem; min-width: 0; }
 .saved-points-toolbar span, .saved-point small, .point-review p { color: var(--secondary); }
 .saved-point-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
 .saved-point { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 12px; }
@@ -471,6 +473,7 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
   .library-toolbar { align-items: stretch; }
   .library-toolbar .search-box { flex-basis: 100%; }
   .library-toolbar .filters { flex: 1 1 100%; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .library-toolbar .point-filters { flex-basis: 0; }
   .library-toolbar .filters select { width: 100%; max-width: none; }
   .route-collection, .trip-grid, .dashboard-recent .route-collection { grid-template-columns: minmax(0,1fr); }
   .collection-list .cover-button { display: none; }

@@ -54,13 +54,13 @@ export async function updateState(account: string, edit: (state: State) => void)
 
 export const entryKey = (kind: Kind, id: string) => kind + '/' + id
 
-// Each point has its own cloud record and revision. Older clients see a
+// Each point and folder has its own cloud record and revision. Older clients see a
 // settings-shaped record and continue using only the default settings ID.
-export const cloudTable = (kind: Kind) => kind === 'saved_points' ? 'user_settings' : kind
+export const cloudTable = (kind: Kind) => kind === 'saved_points' || kind === 'point_folders' ? 'user_settings' : kind
 export function cloudPayload({ kind, value }: Entry): RecordValue {
-  if (kind !== 'saved_points') return value
+  if (kind !== 'saved_points' && kind !== 'point_folders') return value
   const { theme, layout, mapsEnabled } = defaultSettings
-  return { ...value, theme, layout, mapsEnabled, recordType: 'saved_point' }
+  return { ...value, theme, layout, mapsEnabled, recordType: kind === 'saved_points' ? 'saved_point' : 'point_folder' }
 }
 
 export function saveChanges(state: State, changes: Change[], sync: boolean) {
@@ -136,8 +136,8 @@ export function recoverItem(state: State, kind: RecoverableKind, id: string, syn
 }
 
 export function receiveCloud(state: State, kind: Kind, row: CloudRow, sentMutation?: string, accepted = false) {
-  if (kind === 'user_settings' && row.payload.recordType === 'saved_point') {
-    kind = 'saved_points'
+  if (kind === 'user_settings' && (row.payload.recordType === 'saved_point' || row.payload.recordType === 'point_folder')) {
+    kind = row.payload.recordType === 'saved_point' ? 'saved_points' : 'point_folders'
     const { theme: _theme, layout: _layout, mapsEnabled: _mapsEnabled, recordType: _type, ...payload } = row.payload
     row = { ...row, payload }
   }
@@ -157,7 +157,8 @@ export function receiveCloud(state: State, kind: Kind, row: CloudRow, sentMutati
 export function libraryFrom(state: State): Library {
   const library = blankLibrary()
   for (const kind of kinds) {
-    library[kind] = Object.values(state).filter(entry => entry.kind === kind && entry.value.recordType !== 'saved_point')
+    library[kind] = Object.values(state).filter(entry => entry.kind === kind &&
+      entry.value.recordType !== 'saved_point' && entry.value.recordType !== 'point_folder')
       .map(entry => entry.value) as never
   }
   return library

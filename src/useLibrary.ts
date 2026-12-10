@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
-import { cloudTables, currentOpenRoute, defaultCategories, duplicateRoute, kinds, recoverLinkCoordinates, withOpenRoute, type OpenRouteEstimate, type Route, type SavedPoint } from './model.ts'
+import { cloudTables, currentOpenRoute, defaultCategories, duplicateRoute, kinds, normalize, recoverLinkCoordinates, withOpenRoute, type OpenRouteEstimate, type PointFolder, type Route, type SavedPoint } from './model.ts'
 import { type Change, type CloudRow, type RecoverableKind, type State, cloudPayload, cloudTable, deleteItem, entryKey, libraryFrom, readState, receiveCloud, recoverItem, saveChanges, updateState } from './storage.ts'
 
 const url = import.meta.env.VITE_SUPABASE_URL
@@ -241,6 +241,36 @@ export function useLibrary(account?: string, authenticated = false) {
     })
     void sync()
   }
+  const savePointFolder = async (folder: PointFolder, expected?: string) => {
+    await update(state => {
+      const current = state[entryKey('point_folders', folder.id)]?.value
+      if (expected !== undefined && (current?.updatedAt !== expected || current.deleted)) {
+        throw new Error('Esta pasta mudou enquanto estava aberta. Reabre-a para editar a versão atual.')
+      }
+      if (libraryFrom(state).point_folders.some(item => !item.deleted && item.id !== folder.id &&
+        normalize(item.name) === normalize(folder.name))) {
+        throw new Error('Já existe uma pasta com esse nome.')
+      }
+      saveChanges(state, [{ kind: 'point_folders', value: folder }], !!account)
+    })
+    void sync()
+  }
+  const movePoints = async (ids: string[], folderId?: string) => {
+    await update(state => {
+      if (folderId) {
+        const folder = state[entryKey('point_folders', folderId)]?.value
+        if (!folder || folder.deleted) throw new Error('Esta pasta já não está disponível.')
+      }
+      const changes = ids.flatMap(id => {
+        const point = state[entryKey('saved_points', id)]?.value as SavedPoint | undefined
+        if (!point || point.deleted) throw new Error('Um dos pontos já não está disponível.')
+        const { folderId: previous, ...rest } = point
+        return previous === folderId ? [] : [{ kind: 'saved_points' as const, value: folderId ? { ...rest, folderId } : rest }]
+      })
+      saveChanges(state, changes, !!account)
+    })
+    void sync()
+  }
   const restoreItem = async (kind: RecoverableKind, id: string) => {
     await update(state => recoverItem(state, kind, id, !!account))
     void sync()
@@ -269,7 +299,7 @@ export function useLibrary(account?: string, authenticated = false) {
     return count
   }
   return {
-    ready, library: libraryFrom(state), save, saveChecked, patchRoute, saveRoadEstimate, addRouteToTrip, addMapToTrip, setVisitPoints, removeItem, restoreItem, setArchived,
+    ready, library: libraryFrom(state), save, saveChecked, patchRoute, saveRoadEstimate, addRouteToTrip, addMapToTrip, setVisitPoints, removeItem, restoreItem, setArchived, savePointFolder, movePoints,
     touchRoute: (id: string) => patchRoute(id, { lastOpened: new Date().toISOString() }), resolve, sync, importDevice, status,
     conflicts: Object.values(state).filter(entry => entry.conflict),
     pending: Object.values(state).filter(entry => entry.mutation && !entry.conflict).length,

@@ -329,8 +329,16 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       go('viagens', trip.id)
     }} />
   else if (page === 'estatisticas') content = <Statistics routes={routes} categories={categories} trips={trips} />
-  else if (page === 'pontos') content = <SavedPoints points={savedPoints} mapsEnabled={mapsEnabled}
+  else if (page === 'pontos') content = <SavedPoints points={savedPoints} folders={active(library.point_folders)} mapsEnabled={mapsEnabled}
     save={savePoints} archive={point => toggleArchive('saved_points', point)}
+    saveFolder={storage.savePointFolder} movePoints={storage.movePoints}
+    removeFolder={folder => setDeletion({
+      title: 'Eliminar pasta', description: `Queres eliminar «${folder.name}»? Os pontos passam a aparecer em «Sem pasta».`,
+      confirm: async () => {
+        await storage.removeItem('point_folders', folder.id)
+        setToast({ message: 'Pasta eliminada.', error: false, undo: { kind: 'point_folders', id: folder.id } })
+      },
+    })}
     remove={point => setDeletion({
       title: 'Eliminar ponto', description: `Queres eliminar «${savedPointName(point)}» da biblioteca?`,
       confirm: async () => {

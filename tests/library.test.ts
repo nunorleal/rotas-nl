@@ -42,6 +42,30 @@ test('sincroniza pontos independentes e inclui-os nas cópias de segurança', as
   assert.equal(state[key].value.deleted, false)
 })
 
+test('sincroniza pastas de pontos e conserva a organização nas cópias de segurança', async () => {
+  const state: State = {}
+  const folder = { ...createEntity(), name: 'Miradouros' }
+  const point = { ...createEntity(), name: 'Ponto de visita', coords: { lat: 39.65, lng: -8.81 }, folderId: folder.id }
+  saveChanges(state, [{ kind: 'point_folders', value: folder }, { kind: 'saved_points', value: point }], true)
+  const otherDevice: State = {}
+  for (const entry of Object.values(state)) {
+    assert.equal(cloudTable(entry.kind), 'user_settings')
+    receiveCloud(otherDevice, 'user_settings', {
+      id: entry.value.id, revision: 1, mutation: entry.mutation!, payload: cloudPayload(entry),
+    })
+  }
+  const library = libraryFrom(otherDevice)
+  assert.deepEqual(library.point_folders, libraryFrom(state).point_folders)
+  assert.equal(library.saved_points[0].folderId, folder.id)
+  assert.deepEqual(library.user_settings, [])
+  const backup = new File([JSON.stringify({ app: 'Rotas NL', version: 1, library })], 'pastas.json')
+  assert.deepEqual((await readBackup(backup)).library, library)
+  deleteItem(otherDevice, 'point_folders', folder.id, false)
+  assert.equal(libraryFrom(otherDevice).saved_points[0].folderId, folder.id)
+  recoverItem(otherDevice, 'point_folders', folder.id, false)
+  assert.equal(libraryFrom(otherDevice).point_folders[0].deleted, false)
+})
+
 test('recupera eliminações encadeadas e conserva as associações alteradas depois', () => {
   const state: State = {}
   const trip = newTrip()

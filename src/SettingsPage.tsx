@@ -3,7 +3,8 @@ import { isAuthApiError, type Session } from '@supabase/supabase-js'
 import { Cloud, CloudOff, Download, FileDown, FileUp, KeyRound, Mail, Monitor, Moon, Pencil, Plus, RefreshCcw, Smartphone, Sun, Tags, Trash2, Undo2 } from 'lucide-react'
 import { browserKey, canResolveShortLinks, hasServerFunctions } from './google.ts'
 import { emailAccessCredentials } from './links.ts'
-import { formatDate, type Category, type Settings } from './model.ts'
+import { formatDate, type Category, type SavedPoint, type Settings } from './model.ts'
+import { savedPointName } from './SavedPoints.tsx'
 import type { RecoverableKind } from './storage.ts'
 import { heiGitAccount, openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
 import { cloud, useLibrary } from './useLibrary.ts'
@@ -28,7 +29,7 @@ function SettingsSection({ title, icon, text, children }: { title: string; icon:
 }
 const deletedTypes: { kind: RecoverableKind; label: string }[] = [
   { kind: 'routes', label: 'Trajeto' }, { kind: 'trips', label: 'Viagem' }, { kind: 'categories', label: 'Categoria' },
-  { kind: 'saved_points', label: 'Ponto' },
+  { kind: 'saved_points', label: 'Ponto' }, { kind: 'point_folders', label: 'Pasta de pontos' },
 ]
 
 function RecentlyDeleted({ library, notify }: {
@@ -40,7 +41,7 @@ function RecentlyDeleted({ library, notify }: {
   return <SettingsSection title="Itens eliminados" icon={<Trash2 size={19} />}>
     {items.length ? <ul className="deleted-items">{items.map(({ kind, label, item }) =>
       <li key={kind + '/' + item.id}>
-        <div><strong>{item.name || ('coords' in item ? `${item.coords.lat}, ${item.coords.lng}` : '')}</strong>
+        <div><strong>{kind === 'saved_points' ? savedPointName(item as SavedPoint) : item.name}</strong>
           <small>{label} · {formatDate(item.updatedAt)}</small></div>
         <button type="button" className="button secondary small" aria-label={`Restaurar ${item.name}`} disabled={restoring} onClick={async () => {
           setRestoring(true)
