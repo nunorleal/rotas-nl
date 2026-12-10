@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ChevronRight, ExternalLink, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, MapPin, Navigation, Pencil, Plus, Route as RouteIcon, Search, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronRight, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, MapPin, Pencil, Plus, Route as RouteIcon, Search, Trash2 } from 'lucide-react'
 import { pointUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { coordinates, createEntity, formatDate, normalize, visitColors, type PointFolder, type Route, type SavedPoint } from './model.ts'
 import { importSavedPoints } from './transfer.ts'
-import { ActionMenu, ArchiveAction, ArchiveToggle, Empty, Field, Modal, PageTitle } from './ui.tsx'
+import { ActionMenu, ArchiveAction, ArchiveToggle, Empty, Field, Modal, NavigationLogo, PageTitle } from './ui.tsx'
 
 type PointDraft = Pick<SavedPoint, 'name' | 'coords'>
 const noRoutes: Route[] = []
@@ -23,11 +23,11 @@ export const visitMarker = (point: SavedPoint, open: () => void) => ({
 
 export function PointNavigation({ point }: { point: SavedPoint }) {
   return <>
-    <a className="button primary small" href={pointUrl(coordinateText(point))} target="_blank" rel="noopener noreferrer">
-      <ExternalLink size={16} /> Google Maps
+    <a className="button google-maps small" href={pointUrl(coordinateText(point))} target="_blank" rel="noopener noreferrer">
+      <NavigationLogo service="google-maps" /> Google Maps
     </a>
-    <a className="button primary small" href={wazeUrl(point)} target="_blank" rel="noopener noreferrer">
-      <Navigation size={16} /> Waze
+    <a className="button waze small" href={wazeUrl(point)} target="_blank" rel="noopener noreferrer">
+      <NavigationLogo service="waze" /> Waze
     </a>
   </>
 }

@@ -4,7 +4,7 @@ import { browserKey, compute, geocodeAddress, hasServerFunctions, routeKey, type
 import { MapPanel } from './MapPanel.tsx'
 import { pointUrl } from './links.ts'
 import { currentOpenRoute, duration, formatDate, km, modes, normalize, openUrl, pointName, pointValue, statuses, type Category, type Coords, type Route, type Settings, type Status, type Trip } from './model.ts'
-import { ActionMenu, ArchiveAction, ArchiveToggle, CategoryTag, Cover, Empty, PageTitle, StatusPicker } from './ui.tsx'
+import { ActionMenu, ArchiveAction, ArchiveToggle, CategoryTag, Cover, Empty, NavigationLogo, PageTitle, StatusPicker } from './ui.tsx'
 
 export type RouteActions = {
   view: (route: Route) => void
@@ -23,9 +23,9 @@ export function OpenGoogle({ route, actions }: { route: Route; actions: RouteAct
   const url = openUrl(route)
   return url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => actions.opened(route)}
     onAuxClick={event => { if (event.button === 1) actions.opened(route) }}
-    className="button primary google-button"><ExternalLink size={16} />Abrir no Google Maps</a>
+    className="button google-maps google-button"><NavigationLogo service="google-maps" />Abrir no Google Maps</a>
     : <button type="button" disabled className="button secondary google-button" title="Adiciona um link original ou partida e destino com até três pontos de passagem.">
-      <ExternalLink size={16} />Abrir no Google Maps</button>
+      <NavigationLogo service="google-maps" />Abrir no Google Maps</button>
 }
 export function RouteMenu({ route, actions }: { route: Route; actions: RouteActions }) {
   const options: { label: string; icon: ReactNode; act: () => void; disabled?: boolean }[] = [

@@ -5,7 +5,7 @@ import { googleLink, isShortLink, myMapsExportUrl } from './links.ts'
 import { categoryIcons, clearStaleOpenRoute, coordinates, currentOpenRoute, duration, km, modes, newPoint, openUrl, pointName, pointValue, statuses, today, travelSummary, withOpenRoute, type Category, type CategoryIcon, type Mode, type Point, type Route, type Status, type Trip } from './model.ts'
 import { calculateOpenRoute, identifyLocality, needsRoadCalculation, openRouteKey } from './openrouteservice.ts'
 import { MapPanel } from './MapPanel.tsx'
-import { Field, Modal, PhotoField, categoryGlyphs, categoryIconLabels } from './ui.tsx'
+import { Field, Modal, NavigationLogo, PhotoField, categoryGlyphs, categoryIconLabels } from './ui.tsx'
 
 const numeric = (value: string) => value === '' ? undefined : Number(value)
 const message = (error: unknown) => error instanceof Error ? error.message : 'Não foi possível guardar a alteração.'
@@ -243,8 +243,8 @@ export function RouteEditor({ initial, editing, categories, trips, token, mapsEn
           {statuses.map(status => <option key={status}>{status}</option>)}</select></Field>
         <div className="edit-section form-grid full">
           <div className="section-line full"><h3>Distância e tempo</h3>
-            {openUrl(route) && <a className="button primary small" href={openUrl(route)}
-              target="_blank" rel="noopener noreferrer"><ExternalLink size={15} /> Ver no Google Maps</a>}
+            {openUrl(route) && <a className="button google-maps small" href={openUrl(route)}
+              target="_blank" rel="noopener noreferrer"><NavigationLogo service="google-maps" /> Ver no Google Maps</a>}
           </div>
           <Field label="Distância total (km)"><input type="number" min="0" step="any" value={route.distance ?? ''}
             onChange={event => set('distance', numeric(event.target.value))} /></Field>

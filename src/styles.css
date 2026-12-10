@@ -98,6 +98,12 @@ svg { flex-shrink: 0; vertical-align: middle; }
 .button.small { min-height: 33px; padding: 6px 9px; font-size: .8rem; }
 .button.primary { background: var(--action); color: #28180d; border-color: transparent; }
 .button.primary:hover:not(:disabled) { background: var(--action-hover); }
+.button.google-maps { background: #fff; color: #174ea6; border-color: #dadce0; }
+.button.google-maps:hover { background: #e8f0fe; }
+.button.waze { background: #33ccff; color: #101214; }
+.button.waze:hover { background: #71dfff; }
+.navigation-logo { display: block; flex: none; object-fit: contain; }
+.google-button:disabled .navigation-logo { filter: grayscale(1); }
 .button.destructive { background: #a32938; color: white; border-color: #a32938; }
 .button.destructive:hover:not(:disabled) { background: #83202c; border-color: #83202c; }
 .button.secondary { background: var(--surface-soft); border-color: transparent; color: var(--ink); }
@@ -195,7 +201,6 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
   gap: 8px; margin-top: auto; padding-top: 9px; }
 .route-card-footer .route-tags { margin-top: 0; }
 .route-card-footer .google-button { justify-content: center; max-width: 100%; }
-.route-card-footer .google-button svg { flex: none; }
 .collection-cards .route-card-footer .google-button { width: 100%; }
 .route-menu { position: relative; flex: none; }
 .route-menu summary { list-style-type: none; }

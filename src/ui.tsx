@@ -3,6 +3,12 @@ import { Archive, ArchiveRestore, Bike, CarFront, Compass, Ellipsis, BriefcaseBu
 import { statuses, type Category, type CategoryIcon, type Status } from './model.ts'
 import { readPhoto } from './transfer.ts'
 import { version } from '../package.json'
+import googleMapsLogo from './assets/google-maps.png'
+import wazeLogo from './assets/waze.webp'
+
+export function NavigationLogo({ service }: { service: 'google-maps' | 'waze' }) {
+  return <img className="navigation-logo" src={service === 'google-maps' ? googleMapsLogo : wazeLogo} width={24} height={24} alt="" />
+}
 
 export const categoryGlyphs = {
   bike: Bike, car: CarFront, palm: Palmtree, compass: Compass, briefcase: BriefcaseBusiness,
