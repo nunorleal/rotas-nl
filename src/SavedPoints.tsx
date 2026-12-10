@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { ExternalLink, FileUp, FolderInput, FolderPlus, MapPin, Navigation, Pencil, Plus, Route as RouteIcon, Search, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { ArrowLeft, ChevronRight, ExternalLink, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, MapPin, Navigation, Pencil, Plus, Route as RouteIcon, Search, Trash2 } from 'lucide-react'
 import { pointUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { coordinates, createEntity, formatDate, normalize, visitColors, type PointFolder, type Route, type SavedPoint } from './model.ts'
@@ -196,17 +196,37 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
   const [fileBusy, setFileBusy] = useState(false)
   const [error, setError] = useState('')
   const [showArchive, setShowArchive] = useState(false)
-  const [folderFilter, setFolderFilter] = useState('')
+  const [openFolderId, setOpenFolderId] = useState('')
   const [sort, setSort] = useState('name')
   const orderedFolders = [...folders].sort((a, b) => a.name.localeCompare(b.name, 'pt'))
   const foldersById = useMemo(() => new Map(folders.map(folder => [folder.id, folder])), [folders])
-  const currentFolder = foldersById.get(folderFilter)
-  const activeFilter = currentFolder?.id ?? (folderFilter ? withoutFolder : '')
-  const points = useMemo(() => allPoints.filter(point => {
-    if (!!point.archived !== showArchive) return false
-    const folder = foldersById.get(point.folderId ?? '')
-    return !activeFilter || (folder?.id ?? withoutFolder) === activeFilter
-  }), [allPoints, foldersById, activeFilter, showArchive])
+  const currentFolder = foldersById.get(openFolderId)
+  const activeFilter = currentFolder?.id ?? (openFolderId ? withoutFolder : '')
+  const folderHeading = useRef<HTMLHeadingElement>(null)
+  const focusFolderHeading = useRef(false)
+  useEffect(() => {
+    if (!focusFolderHeading.current) return
+    focusFolderHeading.current = false
+    folderHeading.current?.focus()
+  }, [openFolderId])
+  const visiblePoints = useMemo(() => allPoints.filter(point => !!point.archived === showArchive), [allPoints, showArchive])
+  const foldersWithPoints = useMemo(() => {
+    const groups = new Map<string, SavedPoint[]>()
+    for (const point of visiblePoints) {
+      const id = foldersById.get(point.folderId ?? '')?.id ?? withoutFolder
+      const group = groups.get(id)
+      if (group) group.push(point)
+      else groups.set(id, [point])
+    }
+    return groups
+  }, [visiblePoints, foldersById])
+  const points = activeFilter ? foldersWithPoints.get(activeFilter) ?? [] : visiblePoints
+  const browseFolder = (id: string) => {
+    focusFolderHeading.current = true
+    setOpenFolderId(id)
+    setSearch('')
+    setSelection([])
+  }
   const byId = new Map(points.map(point => [point.id, point]))
   const selected = selection.flatMap(id => {
     const point = byId.get(id)
@@ -249,33 +269,45 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
       </button>
     </>} />
     {error && <p className="error" role="alert">{error}</p>}
-    <div className="panel library-toolbar">
-      <div className="filters point-filters">
-        <select aria-label="Filtrar por pasta" value={activeFilter} onChange={event => {
-          setFolderFilter(event.target.value)
-          setSelection([])
-        }}>
-          <option value="">Todas as pastas</option>
-          <option value={withoutFolder}>Sem pasta</option>
-          {orderedFolders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
-        </select>
-        <select aria-label="Ordenar pontos" value={sort} onChange={event => setSort(event.target.value)}>
-          <option value="name">Nome (A–Z)</option>
-          <option value="recent">Mais recentes</option>
-          <option value="oldest">Mais antigos</option>
-        </select>
+    {activeFilter ? <section className="point-folder-view" aria-label="Pasta aberta">
+      <button type="button" className="button secondary small" onClick={() => browseFolder('')}>
+        <ArrowLeft size={16} /> Voltar às pastas
+      </button>
+      <div className="section-line">
+        <h2 className="point-folder-heading" ref={folderHeading} tabIndex={-1}>
+          <FolderOpen size={22} aria-hidden="true" />{currentFolder?.name ?? 'Sem pasta'}
+        </h2>
+        {currentFolder && <ActionMenu label={`Opções da pasta ${currentFolder.name}`}>
+          <button type="button" onClick={() => setFolderDialog({ kind: 'folder', folder: currentFolder })}><Pencil size={16} /> Renomear pasta</button>
+          <button type="button" className="danger-text" onClick={() => removeFolder(currentFolder)}><Trash2 size={16} /> Eliminar pasta</button>
+        </ActionMenu>}
       </div>
-      {currentFolder && <ActionMenu label={`Opções da pasta ${currentFolder.name}`}>
-        <button type="button" onClick={() => setFolderDialog({ kind: 'folder', folder: currentFolder })}><Pencil size={16} /> Renomear pasta</button>
-        <button type="button" className="danger-text" onClick={() => removeFolder(currentFolder)}><Trash2 size={16} /> Eliminar pasta</button>
-      </ActionMenu>}
-    </div>
+    </section> : <section className="point-folder-view" aria-labelledby="point-folders-title">
+      <h2 id="point-folders-title" ref={folderHeading} tabIndex={-1}>Pastas</h2>
+      <ul className="point-folder-grid">{[...orderedFolders, { id: withoutFolder, name: 'Sem pasta' }].map(folder => {
+        const count = foldersWithPoints.get(folder.id)?.length ?? 0
+        return <li key={folder.id}>
+          <button type="button" className="panel point-folder-card" aria-label={folder.id === withoutFolder ?
+            'Ver pontos sem pasta' : `Abrir pasta ${folder.name}`}
+            onClick={() => browseFolder(folder.id)}>
+            <Folder size={22} aria-hidden="true" />
+            <span><strong>{folder.name}</strong><small>{count} {count === 1 ? 'ponto' : 'pontos'}</small></span>
+            <ChevronRight size={17} aria-hidden="true" />
+          </button>
+        </li>
+      })}</ul>
+    </section>}
     {points.length ? <>
       <div className="saved-points-map"><MapPanel routes={noRoutes} markers={markers} enabled={mapsEnabled} /></div>
       <div className="saved-points-toolbar">
         <label className="search-box"><Search size={16} aria-hidden="true" />
           <input type="search" aria-label="Pesquisar pontos" placeholder="Pesquisar pontos…" value={search} onChange={event => setSearch(event.target.value)} />
         </label>
+        <select aria-label="Ordenar pontos" value={sort} onChange={event => setSort(event.target.value)}>
+          <option value="name">Nome (A–Z)</option>
+          <option value="recent">Mais recentes</option>
+          <option value="oldest">Mais antigos</option>
+        </select>
         {!!selected.length && <span role="status">{selected.length} {selected.length === 1 ? 'ponto selecionado' : 'pontos selecionados'}</span>}
         {!!selected.length && !!folders.length && <button type="button" className="button secondary"
           onClick={() => setFolderDialog({ kind: 'move', points: selected })}><FolderInput size={17} /> Mover para pasta</button>}
@@ -322,8 +354,11 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
     {folderDialog && <PointFolderEditor dialog={folderDialog} folders={orderedFolders} close={() => setFolderDialog(undefined)}
       saveFolder={async (folder, expected) => {
         await saveFolder(folder, expected)
-        setFolderFilter(folder.id)
-        setSelection([])
+        if (expected === undefined) {
+          setOpenFolderId('')
+          setSearch('')
+          setSelection([])
+        }
       }} movePoints={async (ids, folderId) => {
         await movePoints(ids, folderId)
         setSelection(current => current.filter(id => !ids.includes(id)))
