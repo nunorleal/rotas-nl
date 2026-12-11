@@ -321,6 +321,14 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .point-folder-card svg:last-child { color: var(--muted); }
 .saved-points-toolbar span, .saved-point small, .point-review p { color: var(--secondary); }
 .saved-point-list { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.point-swipe-row { --swipe-action-width: 88px; position: relative; min-width: 0; border-radius: var(--radius); touch-action: pan-y; }
+.point-swipe-row > .saved-point { transition: transform .18s ease-out; }
+.point-swipe-row[data-revealed="true"] { overflow: clip; background: #a32938; }
+.point-swipe-row[data-revealed="true"] > .saved-point { transform: translateX(calc(-1 * var(--swipe-action-width))); }
+.point-swipe-delete { position: absolute; inset: 0 0 0 auto; width: var(--swipe-action-width); display: grid; place-content: center;
+  justify-items: center; gap: 5px; background: #a32938; color: white; font-size: .82rem; font-weight: 650; }
+.point-swipe-delete:focus-visible { outline-offset: -4px; }
+@media (prefers-reduced-motion: reduce) { .point-swipe-row > .saved-point { transition: none; } }
 .saved-point { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 10px 12px; }
 .saved-point-label { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .saved-point-label > div { display: grid; min-width: 0; overflow-wrap: anywhere; }

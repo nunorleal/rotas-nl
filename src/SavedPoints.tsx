@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeft, ChevronRight, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, Heart, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2 } from 'lucide-react'
 import { pointUrl, wazeUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
@@ -40,6 +40,52 @@ export function PointNotesTag({ notes }: { notes?: string }) {
   return <span className="point-notes-tag" title={notes}>
     <Tag size={13} aria-hidden="true" /><span>{notes}</span>
   </span>
+}
+
+function SwipePointRow({ label, open, onOpen, onClose, remove, children }: {
+  label: string; open: boolean; onOpen: () => void; onClose: () => void; remove: () => void; children: ReactNode
+}) {
+  const gesture = useRef<{ id: number; x: number; y: number }>(undefined)
+  const suppressClick = useRef(false)
+  return <li className="point-swipe-row" data-revealed={open}
+    onPointerDown={event => {
+      suppressClick.current = false
+      if (event.pointerType === 'touch' && event.isPrimary && !(event.target as Element).closest('.point-swipe-delete')) {
+        gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
+      }
+    }}
+    onPointerMove={event => {
+      const start = gesture.current
+      if (start?.id !== event.pointerId) return
+      const dx = Math.abs(event.clientX - start.x), dy = Math.abs(event.clientY - start.y)
+      if (dy > 12 && dy > dx) gesture.current = undefined
+    }}
+    onPointerCancel={() => { gesture.current = undefined }}
+    onPointerUp={event => {
+      const start = gesture.current
+      gesture.current = undefined
+      if (start?.id !== event.pointerId) return
+      const dx = event.clientX - start.x, dy = Math.abs(event.clientY - start.y)
+      if (Math.abs(dx) < 48 || Math.abs(dx) < dy * 1.4) return
+      suppressClick.current = true
+      if (dx < 0) onOpen()
+      else onClose()
+    }}
+    onClickCapture={event => {
+      if (suppressClick.current && event.detail > 0) {
+        event.preventDefault()
+        event.stopPropagation()
+        suppressClick.current = false
+      }
+    }}
+    onClick={event => { if (open && event.target === event.currentTarget) onClose() }}
+    onKeyDown={event => { if (open && event.key === 'Escape') onClose() }}>
+    <div className="panel saved-point" inert={open}>{children}</div>
+    {open && <button type="button" className="point-swipe-delete" aria-label={`Apagar ${label}`} onClick={() => {
+      onClose()
+      remove()
+    }}><Trash2 size={17} aria-hidden="true" /> Apagar</button>}
+  </li>
 }
 
 export type PointDialog = { kind: 'paste' } | { kind: 'edit'; point: SavedPoint } | { kind: 'review'; points: PointDraft[] }
@@ -229,6 +275,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
 }) {
   const [dialog, setDialog] = useState<PointDialog>()
   const [folderDialog, setFolderDialog] = useState<FolderDialog>()
+  const [swipedPointId, setSwipedPointId] = useState('')
   const [selection, setSelection] = useState<string[]>([])
   const [startId, setStartId] = useState('')
   const [endId, setEndId] = useState('')
@@ -285,6 +332,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
     setSelection([])
     setStartId('')
     setEndId('')
+    setSwipedPointId('')
   }
   const browseFolder = (id: string) => {
     focusFolderHeading.current = true
@@ -461,7 +509,10 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
           'Nenhum ponto selecionado corresponde à pesquisa.' : 'Nenhum ponto corresponde à pesquisa.'} /></div>}</div>}
       <div className="saved-points-toolbar">
         <label className="search-box"><Search size={16} aria-hidden="true" />
-          <input type="search" aria-label="Pesquisar pontos" placeholder="Pesquisar pontos…" value={search} onChange={event => setSearch(event.target.value)} />
+          <input type="search" aria-label="Pesquisar pontos" placeholder="Pesquisar pontos…" value={search} onChange={event => {
+            setSearch(event.target.value)
+            setSwipedPointId('')
+          }} />
         </label>
         <select aria-label="Ordenar pontos" value={sort} onChange={event => setSort(event.target.value)}>
           <option value="name">Nome (A–Z)</option>
@@ -499,7 +550,10 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
       const label = savedPointName(point)
       const order = orderById.get(point.id)
       const folder = foldersById.get(point.folderId ?? '')
-      return <li className="panel saved-point" key={point.id}>
+      return <SwipePointRow key={point.id} label={label} open={swipedPointId === point.id}
+        onOpen={() => setSwipedPointId(point.id)} onClose={() => {
+          setSwipedPointId(current => current === point.id ? '' : current)
+        }} remove={() => remove(point)}>
         <div className="saved-point-label">
           <label className="saved-point-select">
             <input type="checkbox" checked={!!order} aria-label={`Selecionar ${label}`} onChange={event => {
@@ -530,7 +584,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
             <button type="button" className="danger-text" onClick={() => remove(point)}><Trash2 size={16} /> Eliminar</button>
           </ActionMenu>
         </div>
-      </li>
+      </SwipePointRow>
     })}</ul> : <div className="panel"><Empty icon={filterFavorites ? <Heart /> : <MapPin />}
       title={canSearch && search.trim() ? 'Não há pontos com essa pesquisa.' : currentFolder ? 'Sem pontos nesta pasta' :
         canSearch ? 'Sem pontos na raiz' : filterFavorites ? (showArchive ? 'Sem pontos favoritos arquivados' : 'Sem pontos favoritos') :
