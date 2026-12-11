@@ -277,8 +277,10 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
     return groups
   }, [visiblePoints, foldersById])
   const folderPoints = foldersWithPoints.get(activeFolderId) ?? noPoints
-  const points = !currentFolder && search.trim() ? visiblePoints : folderPoints
-  const canSearch = currentFolder ? folderPoints.length > 0 : visiblePoints.length > 0
+  const selectablePoints = currentFolder ? folderPoints : visiblePoints
+  const hasSearch = !!search.trim()
+  const points = hasSearch ? selectablePoints : folderPoints
+  const canSearch = selectablePoints.length > 0
   const clearSelection = () => {
     setSelection([])
     setStartId('')
@@ -291,34 +293,32 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
     clearSelection()
   }
   const selected = useMemo(() => {
-    const byId = new Map(points.map(point => [point.id, point]))
+    const byId = new Map(selectablePoints.map(point => [point.id, point]))
     return selection.flatMap(id => {
       const point = byId.get(id)
       return point ? [point] : []
     })
-  }, [points, selection])
+  }, [selectablePoints, selection])
   const matches = useMemo(() => searchSavedPoints(points, search), [points, search])
-  const selectedMatches = useMemo(() => {
-    const matchingIds = new Set(matches.map(point => point.id))
-    return selected.filter(point => matchingIds.has(point.id))
-  }, [matches, selected])
-  const destinationIndex = selectedMatches.findIndex(point => point.id === endId)
-  const end = destinationIndex < 0 || selectedMatches.length < 2 ? undefined : destinationIndex
-  const requestedStart = selectedMatches.findIndex(point => point.id === startId)
+  const matchingIds = useMemo(() => new Set(matches.map(point => point.id)), [matches])
+  const hiddenSelections = selected.filter(point => !matchingIds.has(point.id)).length
+  const destinationIndex = selected.findIndex(point => point.id === endId)
+  const end = destinationIndex < 0 || selected.length < 2 ? undefined : destinationIndex
+  const requestedStart = selected.findIndex(point => point.id === startId)
   const start = requestedStart >= 0 && requestedStart !== end ? requestedStart : end === 0 ? 1 : 0
-  const path = useMemo(() => shortestPointPath(selectedMatches, undefined, { start, end }), [selectedMatches, start, end])
-  const selectionKey = JSON.stringify(selectedMatches.map(({ id, coords }) => [id, coords.lat, coords.lng]))
+  const path = useMemo(() => shortestPointPath(selected, undefined, { start, end }), [selected, start, end])
+  const selectionKey = JSON.stringify(selected.map(({ id, coords }) => [id, coords.lat, coords.lng]))
   const pathKey = JSON.stringify([selectionKey, start, end])
   const roadKey = openRouteKey()
-  const canCalculateRoad = !!roadKey && online && selectedMatches.length >= 2 && selectedMatches.length <= 50
+  const canCalculateRoad = !!roadKey && online && selected.length >= 2 && selected.length <= 50
   const road = roadPreview?.key === pathKey ? roadPreview : undefined
   const calculatedRoad = road?.status === 'ready' ? road : undefined
   const roadPending = canCalculateRoad && (!road || road.status === 'loading')
   const orderedPoints = useMemo(() => {
     if (!calculatedRoad) return path?.points
-    const pointsById = new Map(selectedMatches.map(point => [point.id, point]))
+    const pointsById = new Map(selected.map(point => [point.id, point]))
     return calculatedRoad.order.map(id => pointsById.get(id)!)
-  }, [calculatedRoad, path, selectedMatches])
+  }, [calculatedRoad, path, selected])
   const pathPreview = useMemo(() => calculatedRoad ? {
     coords: calculatedRoad.estimate.path, road: true,
     summary: `${km(calculatedRoad.estimate.distance)} por estrada · ${duration(calculatedRoad.estimate.duration)}${calculatedRoad.exact ? '' : ' · Ordem aproximada'}`,
@@ -326,28 +326,28 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
     coords: path.points.map(point => point.coords),
     summary: `${path.exact ? 'Percurso mais curto' : 'Percurso aproximado'} · ${km(path.distance)} em linha reta`,
   }, [calculatedRoad, path])
-  const orderById = new Map((orderedPoints ?? selectedMatches).map((point, index) => [point.id, index + 1]))
+  const orderById = new Map((orderedPoints ?? selected).map((point, index) => [point.id, index + 1]))
   const markers = useMemo(() => {
-    const matchingPoints = orderedPoints ?? (selected.length ? selectedMatches : matches)
-    return matchingPoints.map((point, index) => ({
+    const markerPoints = orderedPoints ?? (selected.length ? selected : matches)
+    return markerPoints.flatMap((point, index) => hasSearch && !matchingIds.has(point.id) ? [] : [{
       ...visitMarker(point, () => setDialog({ kind: 'edit', point })), text: orderedPoints ? String(index + 1) : undefined,
-    }))
-  }, [matches, orderedPoints, selected.length, selectedMatches])
+    }])
+  }, [hasSearch, matches, matchingIds, orderedPoints, selected])
   const calculateRoad = useEffectEvent(async (requestKey: string, key: string, signal: AbortSignal) => {
     if (requestKey !== pathKey || key !== roadKey || calculatedRoad) return
     setRoadPreview({ key: requestKey, status: 'loading' })
     try {
       let distances: number[][] | undefined
-      if (selectedMatches.length > 2) {
+      if (selected.length > 2) {
         const cached = roadMatrix.current
         if (cached?.key === selectionKey) distances = cached.distances
         else {
-          distances = await roadDistanceMatrix(selectedMatches.map(point => point.coords), key, signal)
+          distances = await roadDistanceMatrix(selected.map(point => point.coords), key, signal)
           if (signal.aborted) return
           roadMatrix.current = { key: selectionKey, distances }
         }
       }
-      const optimized = shortestPointPath(selectedMatches, distances, { start, end })
+      const optimized = shortestPointPath(selected, distances, { start, end })
       if (!optimized) throw new Error('Não foi encontrado um percurso por estrada que ligue os pontos selecionados.')
       const route = routeFromPoints(optimized.points)
       const estimate = await calculateOpenRoute(route, key, 'shortest')
@@ -432,31 +432,31 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
       })}</ul>
     </section>}
     {canSearch && <>
-      {selectedMatches.length >= 2 && <fieldset className="point-route-endpoints panel">
+      {selected.length >= 2 && <fieldset className="point-route-endpoints panel">
         <legend>Percurso</legend>
         <Field label="Partida">
-          <select value={selectedMatches[start]?.id ?? ''} onChange={event => {
+          <select value={selected[start]?.id ?? ''} onChange={event => {
             const id = event.target.value
-            if (id === endId) setEndId(selectedMatches[start].id)
+            if (id === endId) setEndId(selected[start].id)
             setStartId(id)
           }}>
-            {selectedMatches.map(point => <option key={point.id} value={point.id}>{savedPointName(point)}</option>)}
+            {selected.map(point => <option key={point.id} value={point.id}>{savedPointName(point)}</option>)}
           </select>
         </Field>
         <Field label="Destino">
-          <select value={end === undefined ? '' : selectedMatches[end].id} onChange={event => {
+          <select value={end === undefined ? '' : selected[end].id} onChange={event => {
             const id = event.target.value
-            if (id === selectedMatches[start].id) setStartId(end === undefined ?
-              selectedMatches.find(point => point.id !== id)?.id ?? '' : selectedMatches[end].id)
+            if (id === selected[start].id) setStartId(end === undefined ?
+              selected.find(point => point.id !== id)?.id ?? '' : selected[end].id)
             setEndId(id)
           }}>
             <option value="">Automático</option>
-            {selectedMatches.map(point => <option key={point.id} value={point.id}>{savedPointName(point)}</option>)}
+            {selected.map(point => <option key={point.id} value={point.id}>{savedPointName(point)}</option>)}
           </select>
         </Field>
       </fieldset>}
-      {points.length > 0 && <div className="saved-points-map">{markers.length ? <MapPanel key={markers.map(marker => marker.id).join(',')}
-        routes={noRoutes} markers={markers} enabled={mapsEnabled} pathPreview={pathPreview} /> :
+      {(points.length > 0 || selected.length > 0) && <div className="saved-points-map">{markers.length ? <MapPanel key={markers.map(marker => marker.id).join(',')}
+        routes={noRoutes} markers={markers} enabled={mapsEnabled} pathPreview={hasSearch && hiddenSelections ? undefined : pathPreview} /> :
         <div className="panel point-map-empty"><Empty icon={<MapPin />} title={matches.length ?
           'Nenhum ponto selecionado corresponde à pesquisa.' : 'Nenhum ponto corresponde à pesquisa.'} /></div>}</div>}
       <div className="saved-points-toolbar">
@@ -468,12 +468,16 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
           <option value="recent">Mais recentes</option>
           <option value="oldest">Mais antigos</option>
         </select>
-        {!!selected.length && <span role="status">{selected.length} {selected.length === 1 ? 'ponto selecionado' : 'pontos selecionados'}</span>}
+        {!!selected.length && <>
+          <span role="status">{selected.length} {selected.length === 1 ? 'ponto selecionado' : 'pontos selecionados'}
+            {hiddenSelections ? ` · ${hiddenSelections} fora da lista` : ''}</span>
+          <button type="button" className="button secondary" onClick={clearSelection}>Limpar seleção</button>
+        </>}
         {!!selected.length && !!folders.length && <button type="button" className="button secondary"
           onClick={() => setFolderDialog({ kind: 'move', points: selected })}><FolderInput size={17} /> Mover para pasta</button>}
         {roadPending && <span role="status">A calcular por estrada…</span>}
-        {path && !calculatedRoad && selectedMatches.length > 50 && <span>Até 50 pontos no cálculo por estrada.</span>}
-        {path && !calculatedRoad && selectedMatches.length <= 50 && !roadKey &&
+        {path && !calculatedRoad && selected.length > 50 && <span>Até 50 pontos no cálculo por estrada.</span>}
+        {path && !calculatedRoad && selected.length <= 50 && !roadKey &&
           <a className="button secondary" href="#definicoes">Configurar cálculo por estrada</a>}
         {road?.status === 'error' && canCalculateRoad && <button type="button" className="button secondary"
           onClick={() => {
