@@ -241,6 +241,15 @@ export function useLibrary(account?: string, authenticated = false) {
     })
     void sync()
   }
+  const setPointFavorite = async (id: string, favorite: boolean) => {
+    await update(state => {
+      const current = state[entryKey('saved_points', id)]?.value
+      if (!current || current.deleted) throw new Error('Este ponto já não está disponível.')
+      const value = { ...current, favorite }
+      saveChanges(state, [{ kind: 'saved_points', value }], !!account)
+    })
+    void sync()
+  }
   const savePointFolder = async (folder: PointFolder, expected?: string) => {
     await update(state => {
       const current = state[entryKey('point_folders', folder.id)]?.value
@@ -299,7 +308,7 @@ export function useLibrary(account?: string, authenticated = false) {
     return count
   }
   return {
-    ready, library: libraryFrom(state), save, saveChecked, patchRoute, saveRoadEstimate, addRouteToTrip, addMapToTrip, setVisitPoints, removeItem, restoreItem, setArchived, savePointFolder, movePoints,
+    ready, library: libraryFrom(state), save, saveChecked, patchRoute, saveRoadEstimate, addRouteToTrip, addMapToTrip, setVisitPoints, removeItem, restoreItem, setArchived, setPointFavorite, savePointFolder, movePoints,
     touchRoute: (id: string) => patchRoute(id, { lastOpened: new Date().toISOString() }), resolve, sync, importDevice, status,
     conflicts: Object.values(state).filter(entry => entry.conflict),
     pending: Object.values(state).filter(entry => entry.mutation && !entry.conflict).length,

@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ChevronRight, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronRight, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, Heart, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2 } from 'lucide-react'
 import { pointUrl, wazeUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { coordinates, createEntity, duration, formatDate, km, newPoint, newRoute, normalize, savedPointNotesLimit, visitColors,
@@ -216,9 +216,10 @@ function PointFolderEditor({ dialog, folders, close, saveFolder, movePoints }: {
   </Modal>
 }
 
-export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, remove, archive, createRoute,
+export function SavedPoints({ points: allPoints, folders, mapsEnabled, favoritesOnly = false, favorite, save, remove, archive, createRoute,
   saveFolder, removeFolder, movePoints }: {
-  points: SavedPoint[]; folders: PointFolder[]; mapsEnabled: boolean
+  points: SavedPoint[]; folders: PointFolder[]; mapsEnabled: boolean; favoritesOnly?: boolean
+  favorite: (point: SavedPoint) => void
   save: (points: SavedPoint[], expected?: string) => Promise<void>
   remove: (point: SavedPoint) => void; archive: (point: SavedPoint) => void; createRoute: (route: Route) => void
   saveFolder: (folder: PointFolder, expected?: string) => Promise<void>
@@ -234,6 +235,8 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
   const [fileBusy, setFileBusy] = useState(false)
   const [error, setError] = useState('')
   const [showArchive, setShowArchive] = useState(false)
+  const [showFavorites, setShowFavorites] = useState(false)
+  const filterFavorites = favoritesOnly || showFavorites
   const [openFolderId, setOpenFolderId] = useState('')
   const [sort, setSort] = useState('name')
   const [roadPreview, setRoadPreview] = useState<RoadPreview>()
@@ -260,7 +263,8 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
       window.removeEventListener('offline', updateConnection)
     }
   }, [])
-  const visiblePoints = useMemo(() => allPoints.filter(point => !!point.archived === showArchive), [allPoints, showArchive])
+  const visiblePoints = useMemo(() => allPoints.filter(point => !!point.archived === showArchive &&
+    (!filterFavorites || point.favorite)), [allPoints, filterFavorites, showArchive])
   const foldersWithPoints = useMemo(() => {
     const groups = new Map<string, SavedPoint[]>()
     for (const point of visiblePoints) {
@@ -366,29 +370,35 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
       return (sort === 'recent' ? -byDate : byDate) || byName
     })
   return <>
-    <PageTitle title="Pontos" actions={<>
-      {(showArchive || allPoints.some(point => point.archived)) && <ArchiveToggle showing={showArchive} toggle={() => {
+    <PageTitle title={favoritesOnly ? 'Pontos favoritos' : 'Pontos'} actions={<>
+      {!favoritesOnly && <button type="button" className="button secondary" aria-pressed={showFavorites} onClick={() => {
+        setShowFavorites(!showFavorites)
+        clearSelection()
+      }}><Heart size={17} /> Só favoritos</button>}
+      {(showArchive || allPoints.some(point => point.archived && (!filterFavorites || point.favorite))) && <ArchiveToggle showing={showArchive} toggle={() => {
         setShowArchive(!showArchive)
         clearSelection()
       }} />}
-      <button type="button" className="button secondary" onClick={() => setFolderDialog({ kind: 'folder' })}>
-        <FolderPlus size={17} /> Nova pasta
-      </button>
-      <label className="button secondary upload"><FileUp size={17} />{fileBusy ? 'A ler ficheiro…' : 'Importar KML/KMZ'}
-        <input type="file" accept=".kml,.kmz" disabled={fileBusy} onChange={async event => {
-          const file = event.currentTarget.files?.[0]
-          event.currentTarget.value = ''
-          if (!file) return
-          setFileBusy(true)
-          setError('')
-          try { setDialog({ kind: 'review', points: await importSavedPoints(file) }) }
-          catch (reason) { setError(reason instanceof Error ? reason.message : 'Não foi possível ler o ficheiro.') }
-          finally { setFileBusy(false) }
-        }} />
-      </label>
-      <button type="button" className="button primary" disabled={fileBusy} onClick={() => { setError(''); setDialog({ kind: 'paste' }) }}>
-        <Plus size={18} /> Adicionar pontos
-      </button>
+      {!favoritesOnly && <>
+        <button type="button" className="button secondary" onClick={() => setFolderDialog({ kind: 'folder' })}>
+          <FolderPlus size={17} /> Nova pasta
+        </button>
+        <label className="button secondary upload"><FileUp size={17} />{fileBusy ? 'A ler ficheiro…' : 'Importar KML/KMZ'}
+          <input type="file" accept=".kml,.kmz" disabled={fileBusy} onChange={async event => {
+            const file = event.currentTarget.files?.[0]
+            event.currentTarget.value = ''
+            if (!file) return
+            setFileBusy(true)
+            setError('')
+            try { setDialog({ kind: 'review', points: await importSavedPoints(file) }) }
+            catch (reason) { setError(reason instanceof Error ? reason.message : 'Não foi possível ler o ficheiro.') }
+            finally { setFileBusy(false) }
+          }} />
+        </label>
+        <button type="button" className="button primary" disabled={fileBusy} onClick={() => { setError(''); setDialog({ kind: 'paste' }) }}>
+          <Plus size={18} /> Adicionar pontos
+        </button>
+      </>}
     </>} />
     {error && <p className="error" role="alert">{error}</p>}
     {activeFilter ? <section className="point-folder-view" aria-label="Pasta aberta">
@@ -498,6 +508,11 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
             </div>
           </div>
           <div className="actions saved-point-actions">
+            <button type="button" className={`icon-button favorite ${point.favorite ? 'is-favorite' : ''}`}
+              aria-pressed={!!point.favorite} aria-label={`Favorito: ${label}`}
+              title={point.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'} onClick={() => favorite(point)}>
+              <Heart size={18} />
+            </button>
             <PointNavigation point={point} />
             <ActionMenu label={`Opções de ${label}`}>
               <button type="button" onClick={() => setDialog({ kind: 'edit', point })}><Pencil size={16} /> Editar</button>
@@ -510,9 +525,10 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
           </div>
         </li>
       })}</ul> : <Empty title="Não há pontos com essa pesquisa." />}
-    </> : <div className="panel"><Empty icon={<MapPin />} title={showArchive ? 'Sem pontos arquivados' :
+    </> : <div className="panel"><Empty icon={filterFavorites ? <Heart /> : <MapPin />} title={filterFavorites ?
+      (showArchive ? 'Sem pontos favoritos arquivados' : 'Sem pontos favoritos') : showArchive ? 'Sem pontos arquivados' :
       activeFilter ? 'Sem pontos nesta pasta' : 'Ainda não tens pontos guardados'}
-      text={showArchive ? undefined : 'Cola coordenadas ou importa marcadores exportados do Google My Maps.'} /></div>}
+      text={showArchive || filterFavorites ? undefined : 'Cola coordenadas ou importa marcadores exportados do Google My Maps.'} /></div>}
     {dialog && <PointEditor dialog={dialog} mapsEnabled={mapsEnabled} save={(points, expected) =>
       save(dialog.kind !== 'edit' && currentFolder ? points.map(point => ({ ...point, folderId: currentFolder.id })) : points, expected)}
       close={() => setDialog(undefined)} />}

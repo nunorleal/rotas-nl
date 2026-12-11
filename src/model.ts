@@ -57,7 +57,7 @@ export const visitColors = {
   Laranja: '#b9520b', Azul: '#2563a8', Verde: '#237047', Roxo: '#7846a6', Vermelho: '#bb3445', Cinzento: '#515e6b',
 } as const
 export const savedPointNotesLimit = 12000
-export type SavedPoint = Entity & { name: string; coords: Coords; notes?: string; color?: keyof typeof visitColors; tripIds?: string[]; folderId?: string }
+export type SavedPoint = Entity & { name: string; coords: Coords; notes?: string; favorite?: boolean; color?: keyof typeof visitColors; tripIds?: string[]; folderId?: string }
 export type PointFolder = Entity & { name: string }
 export type Settings = Entity & { theme: 'system' | 'light' | 'dark'; layout: 'cards' | 'list'; mapsEnabled: boolean }
 export type Entities = { routes: Route; trips: Trip; categories: Category; user_settings: Settings; saved_points: SavedPoint; point_folders: PointFolder }

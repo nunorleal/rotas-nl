@@ -30,7 +30,7 @@ test('importa links My Maps apenas pelo identificador no ponto de exportação d
 test('sincroniza pontos independentes e inclui-os nas cópias de segurança', async () => {
   const state: State = {}
   const point = { ...createEntity(), name: '', coords: { lat: 47.4617142, lng: 8.5508599 },
-    notes: 'Entrada pela praça.\nVisitar de manhã.', color: 'Azul', tripIds: [newTrip().id, newTrip().id] }
+    notes: 'Entrada pela praça.\nVisitar de manhã.', favorite: true, color: 'Azul', tripIds: [newTrip().id, newTrip().id] }
   const kind = 'saved_points'
   const key = entryKey(kind, point.id)
   saveChanges(state, [{ kind, value: point }], true)
@@ -44,6 +44,7 @@ test('sincroniza pontos independentes e inclui-os nas cópias de segurança', as
   const library = libraryFrom(otherDevice)
   assert.deepEqual(library.saved_points, libraryFrom(state).saved_points)
   assert.equal(library.saved_points[0].notes, point.notes)
+  assert.equal(library.saved_points[0].favorite, true)
   assert.deepEqual(library.user_settings, [])
   const backup = new File([JSON.stringify({ app: 'Rotas NL', version: 1, library })], 'pontos.json')
   assert.deepEqual((await readBackup(backup)).library.saved_points, library.saved_points)

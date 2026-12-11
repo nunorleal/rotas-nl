@@ -326,6 +326,7 @@ export async function readBackup(file: File): Promise<{ library: Library; openro
   if (!Array.isArray(savedPoints) || !unique(savedPoints) ||
       !savedPoints.every(point => typeof point.name === 'string' && point.name.length <= 180 && coords(point.coords) &&
         (point.notes === undefined || (typeof point.notes === 'string' && point.notes.length <= savedPointNotesLimit)) &&
+        (point.favorite === undefined || typeof point.favorite === 'boolean') &&
         (point.color === undefined || (typeof point.color === 'string' && Object.hasOwn(visitColors, point.color))) &&
         (point.tripIds === undefined || (Array.isArray(point.tripIds) && point.tripIds.every(id))) &&
         (point.folderId === undefined || id(point.folderId)))) {

@@ -102,6 +102,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   const [compactScreen, setCompactScreen] = useState(() => window.matchMedia('(max-width: 1100px)').matches)
   const sidebarCollapsed = sidePreference ?? compactScreen
   const { page, id, accessLinkError } = location
+  const favoritePointsPage = page === 'favoritos' && id === 'pontos'
   const { library } = storage
   const routes = active(library.routes).map(recoverLinkCoordinates), trips = active(library.trips), categories = categoriesFor(library)
   const visibleRoutes = routes.filter(route => !route.archived)
@@ -295,7 +296,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
   else if (page === 'trajetos' && route) content = <RouteDetail key={route.id} route={route} actions={routeActions}
     category={categories.find(item => item.id === route.categoryId)} trip={trips.find(item => item.id === route.tripId)}
     token={session?.access_token} mapsEnabled={mapsEnabled} />
-  else if (page === 'trajetos' || page === 'favoritos') content = <RouteLibrary key={page} routes={routes} categories={categories}
+  else if (page === 'trajetos' || (page === 'favoritos' && !favoritePointsPage)) content = <RouteLibrary key={page} routes={routes} categories={categories}
     trips={trips} favorites={page === 'favoritos'} layout={settings.layout} mapsEnabled={mapsEnabled} onLayout={onLayout} actions={routeActions} onCsv={onCsv} />
   else if (page === 'viagens' && trip) content = <TripDetail key={trip.id} trip={trip} routes={routes} actions={routeActions} setStatus={setTripStatus}
     archive={() => toggleArchive('trips', trip)}
@@ -329,7 +330,10 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
       go('viagens', trip.id)
     }} />
   else if (page === 'estatisticas') content = <Statistics routes={routes} categories={categories} trips={trips} />
-  else if (page === 'pontos') content = <SavedPoints points={savedPoints} folders={active(library.point_folders)} mapsEnabled={mapsEnabled}
+  else if (page === 'pontos' || favoritePointsPage) content = <SavedPoints key={page} points={savedPoints}
+    folders={active(library.point_folders)} mapsEnabled={mapsEnabled} favoritesOnly={favoritePointsPage}
+    favorite={point => void persist(point.favorite ? 'Ponto removido dos favoritos.' : 'Ponto adicionado aos favoritos.',
+      storage.setPointFavorite(point.id, !point.favorite))}
     save={savePoints} archive={point => toggleArchive('saved_points', point)}
     saveFolder={storage.savePointFolder} movePoints={storage.movePoints}
     removeFolder={folder => setDeletion({
@@ -400,6 +404,10 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     </header>
     <main className="main" id="main" tabIndex={-1}>
       {detailed && <button className="text-button back" onClick={() => go(page)}><ArrowLeft size={17} /> Voltar a {nav.label.toLowerCase()}</button>}
+      {page === 'favoritos' && <nav className="actions favorite-views" aria-label="Tipo de favoritos">
+        <a className="button secondary" href="#favoritos" aria-current={favoritePointsPage ? undefined : 'page'}><RouteIcon size={17} /> Trajetos</a>
+        <a className="button secondary" href="#favoritos/pontos" aria-current={favoritePointsPage ? 'page' : undefined}><MapPinned size={17} /> Pontos</a>
+      </nav>}
       {content}
       {page === 'definicoes' && <div className="settings-version"><AppVersion /></div>}
     </main>
