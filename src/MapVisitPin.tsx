@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Coords } from './model.ts'
 
 export type EditableMapPin = Coords & { id: string; label: string; color: string; open: () => void }
-export type PinLabels = { selected: string; select: (id: string) => void }
+export type PinLabels = { all: boolean; selected: string; select: (id: string) => void }
 
 export function MapVisitPin({ pin, labels, style }: { pin: EditableMapPin; labels: PinLabels; style?: CSSProperties }) {
   const [hover, setHover] = useState(false)
@@ -12,7 +12,7 @@ export function MapVisitPin({ pin, labels, style }: { pin: EditableMapPin; label
   const revealed = labels.selected === pin.id
   useEffect(() => () => press.current?.(), [])
   return <button type="button" className="map-visit-pin" style={style} aria-label={`Editar ponto ${pin.label}`}
-    data-show-label={revealed || hover}
+    data-show-label={labels.all || revealed || hover}
     onPointerEnter={event => { if (event.pointerType === 'mouse') setHover(true) }}
     onPointerLeave={() => setHover(false)}
     onPointerDown={event => {
@@ -63,17 +63,22 @@ export function MapVisitPin({ pin, labels, style }: { pin: EditableMapPin; label
   </button>
 }
 
-export function GoogleVisitPin({ api, map, pin, labels }: {
-  api: typeof google.maps; map: google.maps.Map; pin: EditableMapPin; labels: PinLabels
+export function MapPointName({ name, style }: { name: string; style?: CSSProperties }) {
+  return <span className="map-visit-name map-point-name" style={style}>{name}</span>
+}
+
+export function GooglePinOverlay({ api, map, position, interactive = false, children }: {
+  api: typeof google.maps; map: google.maps.Map; position: Coords; interactive?: boolean; children: ReactNode
 }) {
   const host = useMemo(() => document.createElement('div'), [])
-  const { lat, lng } = pin
+  const { lat, lng } = position
   useEffect(() => {
     host.style.position = 'absolute'
     const overlay = new api.OverlayView()
     overlay.onAdd = () => {
       overlay.getPanes()?.overlayMouseTarget.append(host)
-      api.OverlayView.preventMapHitsFrom(host)
+      if (interactive) api.OverlayView.preventMapHitsFrom(host)
+      else host.style.pointerEvents = 'none'
     }
     overlay.draw = () => {
       const position = overlay.getProjection()?.fromLatLngToDivPixel(new api.LatLng(lat, lng))
@@ -85,6 +90,6 @@ export function GoogleVisitPin({ api, map, pin, labels }: {
     overlay.onRemove = () => host.remove()
     overlay.setMap(map)
     return () => overlay.setMap(null)
-  }, [api, map, host, lat, lng])
-  return createPortal(<MapVisitPin pin={pin} labels={labels} />, host)
+  }, [api, map, host, lat, lng, interactive])
+  return createPortal(children, host)
 }

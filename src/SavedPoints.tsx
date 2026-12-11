@@ -230,10 +230,19 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
     return point ? [point] : []
   })
   const orderById = new Map(selected.map((point, index) => [point.id, index + 1]))
-  const markers = useMemo(() => points.map(point => visitMarker(point, () => setDialog({ kind: 'edit', point }))), [points])
-  const query = normalize(search)
-  const shown = points.filter(point => normalize(savedPointName(point)).includes(query) ||
-    coordinateText(point).includes(search.trim()))
+  const searchText = search.trim()
+  const matches = useMemo(() => {
+    if (!searchText) return points
+    const query = normalize(searchText)
+    return points.filter(point => normalize(savedPointName(point)).includes(query) ||
+      coordinateText(point).includes(searchText))
+  }, [points, searchText])
+  const markers = useMemo(() => {
+    const ids = new Set(selection)
+    const matchingPoints = selected.length ? matches.filter(point => ids.has(point.id)) : matches
+    return matchingPoints.map(point => visitMarker(point, () => setDialog({ kind: 'edit', point })))
+  }, [matches, selection, selected.length])
+  const shown = [...matches]
     .sort((a, b) => {
       const byName = savedPointName(a).localeCompare(savedPointName(b), 'pt')
       if (sort === 'name') return byName
@@ -295,7 +304,10 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
       })}</ul>
     </section>}
     {points.length ? <>
-      <div className="saved-points-map"><MapPanel routes={noRoutes} markers={markers} enabled={mapsEnabled} /></div>
+      <div className="saved-points-map">{markers.length ? <MapPanel key={markers.map(marker => marker.id).join(',')}
+        routes={noRoutes} markers={markers} enabled={mapsEnabled} /> :
+        <div className="panel point-map-empty"><Empty icon={<MapPin />} title={matches.length ?
+          'Nenhum ponto selecionado corresponde à pesquisa.' : 'Nenhum ponto corresponde à pesquisa.'} /></div>}</div>
       <div className="saved-points-toolbar">
         <label className="search-box"><Search size={16} aria-hidden="true" />
           <input type="search" aria-label="Pesquisar pontos" placeholder="Pesquisar pontos…" value={search} onChange={event => setSearch(event.target.value)} />

@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
-import { LocateFixed, MapPin, Maximize, Minimize, Minus, Plus, Route as RouteIcon } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
+import { EyeOff, LocateFixed, MapPin, Maximize, Minimize, Minus, Plus, Route as RouteIcon } from 'lucide-react'
 import { browserKey, loadMaps, type Computed } from './google.ts'
-import { GoogleVisitPin, MapVisitPin, type EditableMapPin, type PinLabels } from './MapVisitPin.tsx'
+import { GooglePinOverlay, MapPointName, MapVisitPin, type EditableMapPin, type PinLabels } from './MapVisitPin.tsx'
 import { currentOpenRoute, openRouteFingerprint, type Coords, type Route } from './model.ts'
 import { needsRoadCalculation, openRouteKey } from './openrouteservice.ts'
 
@@ -60,21 +60,23 @@ function getData(routes: Route[], calculated?: Computed, colors = mapColors): Ma
       if (!point) return
       const last = index === coords.length - 1
       pins.push({ ...point, color: index === 0 ? '#138052' : last ? '#c83645' : color,
-        text: index === 0 ? 'P' : last ? 'D' : String(index), label: routePoints[index].label })
+        text: index === 0 ? 'P' : last ? 'D' : String(index),
+        label: routePoints[index].label.trim() || (index === 0 ? 'Partida' : last ? 'Destino' : `Ponto ${index}`) })
     })
   }
   return { lines, pins, points: [...lines.flatMap(line => line.points), ...pins] }
 }
 
-function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded, viewZoomLimit, labels }: {
+function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded, viewZoomLimit, labels, revealNames }: {
   data: MapData; camera: MapCamera; setCamera: Dispatch<SetStateAction<MapCamera>>
   tilesEnabled: boolean; preview: boolean; expanded: boolean
   viewZoomLimit: RefObject<number>
   labels: PinLabels
+  revealNames: () => void
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const surfaceRef = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ pointerId: number; x: number; y: number; offset: MapCamera['offset'] } | null>(null)
+  const drag = useRef<{ pointerId: number; x: number; y: number; offset: MapCamera['offset']; moved: boolean } | null>(null)
   const { zoom, offset } = camera
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [visible, setVisible] = useState(false)
@@ -115,7 +117,7 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded, 
     const { worldX, worldY, firstLng, minX, maxX, minY, maxY } = bounds
     const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2
     const x = width / 2 + offset[0], y = height / 2 + offset[1]
-    const padding = preview ? 36 : hasEditablePins ? 144 : 76
+    const padding = preview ? 36 : hasEditablePins ? 144 : 104
     const fit = Math.min(Math.max(1, width - padding) / Math.max(maxX - minX, 0.00001),
       Math.max(1, height - padding) / Math.max(maxY - minY, 0.00001))
     const initial = minX === maxX && minY === maxY ? pixelScale(14) : Math.min(fit, pixelScale(maxTileZoom))
@@ -272,21 +274,38 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded, 
     </div>}
     <canvas ref={ref} className="offline-canvas" role="img" aria-label="Traçado e pontos do percurso"
       onPointerDown={event => {
-        if (!interactive || drag.current || !event.isPrimary) return
+        if (!interactive || drag.current || !event.isPrimary || event.button !== 0) return
         event.currentTarget.setPointerCapture(event.pointerId)
-        drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, offset }
+        drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, offset, moved: false }
       }}
       onPointerMove={event => {
         const start = drag.current
         if (start?.pointerId !== event.pointerId) return
-        const offset: MapCamera['offset'] = [start.offset[0] + event.clientX - start.x, start.offset[1] + event.clientY - start.y]
+        const dx = event.clientX - start.x, dy = event.clientY - start.y
+        if (Math.hypot(dx, dy) > 5) start.moved = true
+        if (!start.moved) return
+        const offset: MapCamera['offset'] = [start.offset[0] + dx, start.offset[1] + dy]
         setCamera(current => ({ ...current, offset }))
       }}
+      onPointerUp={event => {
+        const start = drag.current
+        if (start?.pointerId !== event.pointerId || start.moved || !view ||
+          Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return
+        const rect = event.currentTarget.getBoundingClientRect()
+        const onPin = data.pins.some(pin => {
+          const [x, y] = view.project(pin)
+          return Math.hypot(event.clientX - rect.left - x, event.clientY - rect.top - y) <= 13
+        })
+        if (!onPin) revealNames()
+      }}
       onLostPointerCapture={event => { if (drag.current?.pointerId === event.pointerId) drag.current = null }} />
-    {view && data.pins.filter(editablePin).map(pin => {
+    {view && data.pins.map((pin, index) => {
+      const editable = editablePin(pin)
+      if (!editable && !labels.all) return null
       const [x, y] = view.project(pin)
       if (x < 0 || y < 0 || x >= width || y >= height) return null
-      return <MapVisitPin key={pin.id} pin={pin} style={{ left: x, top: y }} labels={labels} />
+      return editable ? <MapVisitPin key={pin.id} pin={pin} style={{ left: x, top: y }} labels={labels} />
+        : <MapPointName key={index} name={pin.label} style={{ left: x, top: y }} />
     })}
   </div>
 }
@@ -329,7 +348,9 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
   const [camera, setCamera] = useState(fittedCamera)
   const [expanded, setExpanded] = useState(false)
   const [selectedPin, selectPin] = useState('')
-  const labels = { selected: selectedPin, select: selectPin }
+  const [showNames, setShowNames] = useState(false)
+  const labels = { all: showNames, selected: selectedPin, select: selectPin }
+  const revealNames = useCallback(() => { selectPin(''); setShowNames(true) }, [])
   const [routing, setRouting] = useState(false)
   const [routingError, setRoutingError] = useState('')
   const autoAttempt = useRef('')
@@ -399,7 +420,7 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
     overlays.current = []
     for (const line of data.lines) {
       overlays.current.push(new api.Polyline({
-        map: instance, path: line.points, strokeColor: line.color, strokeWeight: 5, strokeOpacity: line.schematic ? 0 : 0.9,
+        map: instance, path: line.points, clickable: false, strokeColor: line.color, strokeWeight: 5, strokeOpacity: line.schematic ? 0 : 0.9,
         icons: line.schematic ? [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 1, scale: 3 }, offset: '0', repeat: '15px' }] : undefined,
       }))
     }
@@ -427,6 +448,11 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
     if (googleVisible) map.current?.setOptions({ gestureHandling: expanded ? 'greedy' : 'cooperative' })
   }, [expanded, googleVisible])
   useEffect(() => {
+    if (!googleVisible) return
+    const listener = map.current?.addListener('click', revealNames)
+    return () => listener?.remove()
+  }, [googleVisible, revealNames])
+  useEffect(() => {
     if (!expanded) return
     const close = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
@@ -448,13 +474,18 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
       {!preview && showsOpenRoute && 'Map data '}© OpenStreetMap contributors
     </a>
   </div>
-  return <><div className={`map-frame ${expanded ? 'map-expanded' : ''} ${preview ? 'map-card-preview' : ''} ${home ? 'map-home' : ''}`}
-    onClick={() => selectPin('')}>
+  return <><div className={`map-frame ${expanded ? 'map-expanded' : ''} ${preview ? 'map-card-preview' : ''} ${home ? 'map-home' : ''}`}>
     <div ref={ref} className={`google-map ${googleVisible ? '' : 'map-hidden'}`} aria-label="Mapa Google interativo" />
-    {googleVisible && maps.current && map.current && data.pins.filter(editablePin).map(pin =>
-      <GoogleVisitPin key={pin.id} api={maps.current!} map={map.current!} pin={pin} labels={labels} />)}
+    {googleVisible && maps.current && map.current && data.pins.map((pin, index) => {
+      if (editablePin(pin)) return <GooglePinOverlay key={pin.id} api={maps.current!} map={map.current!} position={pin} interactive>
+        <MapVisitPin pin={pin} labels={labels} />
+      </GooglePinOverlay>
+      return showNames && <GooglePinOverlay key={index} api={maps.current!} map={map.current!} position={pin}>
+        <MapPointName name={pin.label} />
+      </GooglePinOverlay>
+    })}
     {!googleVisible && <OfflineMap data={offline} camera={camera} setCamera={setCamera} tilesEnabled={streetTiles}
-      preview={!!preview} expanded={expanded} viewZoomLimit={viewZoomLimit} labels={labels} />}
+      preview={!!preview} expanded={expanded} viewZoomLimit={viewZoomLimit} labels={labels} revealNames={revealNames} />}
     {!preview && <div className="map-context">
       {googleVisible ? 'Mapa Google' : offline.lines.some(line => line.schematic) ? 'Traçado esquemático' :
         showsOpenRoute ? 'Traçado calculado' : offline.lines.length ? 'Traçado guardado' : offline.points.length ? 'Pontos' :
@@ -478,6 +509,8 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
       {routingError && <p className="error" role="alert">{routingError}</p>}
     </div>}
     {!preview && <div className="map-tools">
+      {showNames && <button type="button" className="icon-button" title="Ocultar nomes" aria-label="Ocultar nomes"
+        onClick={() => { selectPin(''); setShowNames(false) }}><EyeOff size={17} /></button>}
       {googleVisible && <button type="button" className="button secondary" aria-pressed={satellite}
         onClick={() => setSatellite(value => !value)}>{satellite ? 'Vista normal' : 'Satélite'}</button>}
       {fullscreen && <button type="button" className="icon-button" onClick={() => { setExpanded(!expanded); requestAnimationFrame(fit) }}
