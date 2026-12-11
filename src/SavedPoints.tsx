@@ -11,6 +11,7 @@ import { ActionMenu, ArchiveAction, ArchiveToggle, Empty, Field, Modal, Navigati
 
 type PointDraft = Pick<SavedPoint, 'name' | 'coords' | 'notes'>
 const noRoutes: Route[] = []
+const noPoints: SavedPoint[] = []
 const coordinateText = ({ coords }: PointDraft) => `${coords.lat}, ${coords.lng}`
 export const savedPointName = (point: PointDraft) => point.name || coordinateText(point)
 
@@ -199,7 +200,7 @@ function PointFolderEditor({ dialog, folders, close, saveFolder, movePoints }: {
         {moving ? <Field label="Pasta" hint={dialog.points.length === 1 ? savedPointName(dialog.points[0]) : `${dialog.points.length} pontos`}>
           <select value={target} onChange={event => setTarget(event.target.value)} required disabled={busy}>
             <option value="" disabled>Escolhe uma pasta</option>
-            <option value={withoutFolder}>Sem pasta</option>
+            <option value={withoutFolder}>Raiz</option>
             {folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
           </select>
         </Field> : <Field label="Nome da pasta"><input value={name} onChange={event => setName(event.target.value)}
@@ -246,7 +247,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
   const orderedFolders = [...folders].sort((a, b) => a.name.localeCompare(b.name, 'pt'))
   const foldersById = useMemo(() => new Map(folders.map(folder => [folder.id, folder])), [folders])
   const currentFolder = foldersById.get(openFolderId)
-  const activeFilter = currentFolder?.id ?? (openFolderId ? withoutFolder : '')
+  const activeFolderId = currentFolder?.id ?? ''
   const folderHeading = useRef<HTMLHeadingElement>(null)
   const focusFolderHeading = useRef(false)
   useEffect(() => {
@@ -268,14 +269,16 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
   const foldersWithPoints = useMemo(() => {
     const groups = new Map<string, SavedPoint[]>()
     for (const point of visiblePoints) {
-      const id = foldersById.get(point.folderId ?? '')?.id ?? withoutFolder
+      const id = foldersById.get(point.folderId ?? '')?.id ?? ''
       const group = groups.get(id)
       if (group) group.push(point)
       else groups.set(id, [point])
     }
     return groups
   }, [visiblePoints, foldersById])
-  const points = activeFilter ? foldersWithPoints.get(activeFilter) ?? [] : visiblePoints
+  const folderPoints = foldersWithPoints.get(activeFolderId) ?? noPoints
+  const points = !currentFolder && search.trim() ? visiblePoints : folderPoints
+  const canSearch = currentFolder ? folderPoints.length > 0 : visiblePoints.length > 0
   const clearSelection = () => {
     setSelection([])
     setStartId('')
@@ -401,26 +404,25 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
       </>}
     </>} />
     {error && <p className="error" role="alert">{error}</p>}
-    {activeFilter ? <section className="point-folder-view" aria-label="Pasta aberta">
+    {currentFolder ? <section className="point-folder-view" aria-label="Pasta aberta">
       <button type="button" className="button secondary small" onClick={() => browseFolder('')}>
         <ArrowLeft size={16} /> Voltar às pastas
       </button>
       <div className="section-line">
         <h2 className="point-folder-heading" ref={folderHeading} tabIndex={-1}>
-          <FolderOpen size={22} aria-hidden="true" />{currentFolder?.name ?? 'Sem pasta'}
+          <FolderOpen size={22} aria-hidden="true" />{currentFolder.name}
         </h2>
-        {currentFolder && <ActionMenu label={`Opções da pasta ${currentFolder.name}`}>
+        <ActionMenu label={`Opções da pasta ${currentFolder.name}`}>
           <button type="button" onClick={() => setFolderDialog({ kind: 'folder', folder: currentFolder })}><Pencil size={16} /> Renomear pasta</button>
           <button type="button" className="danger-text" onClick={() => removeFolder(currentFolder)}><Trash2 size={16} /> Eliminar pasta</button>
-        </ActionMenu>}
+        </ActionMenu>
       </div>
-    </section> : <section className="point-folder-view" aria-labelledby="point-folders-title">
+    </section> : orderedFolders.length > 0 && <section className="point-folder-view" aria-labelledby="point-folders-title">
       <h2 id="point-folders-title" ref={folderHeading} tabIndex={-1}>Pastas</h2>
-      <ul className="point-folder-grid">{[...orderedFolders, { id: withoutFolder, name: 'Sem pasta' }].map(folder => {
+      <ul className="point-folder-grid">{orderedFolders.map(folder => {
         const count = foldersWithPoints.get(folder.id)?.length ?? 0
         return <li key={folder.id}>
-          <button type="button" className="panel point-folder-card" aria-label={folder.id === withoutFolder ?
-            'Ver pontos sem pasta' : `Abrir pasta ${folder.name}`}
+          <button type="button" className="panel point-folder-card" aria-label={`Abrir pasta ${folder.name}`}
             onClick={() => browseFolder(folder.id)}>
             <Folder size={22} aria-hidden="true" />
             <span><strong>{folder.name}</strong><small>{count} {count === 1 ? 'ponto' : 'pontos'}</small></span>
@@ -429,7 +431,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
         </li>
       })}</ul>
     </section>}
-    {points.length ? <>
+    {canSearch && <>
       {selectedMatches.length >= 2 && <fieldset className="point-route-endpoints panel">
         <legend>Percurso</legend>
         <Field label="Partida">
@@ -453,10 +455,10 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
           </select>
         </Field>
       </fieldset>}
-      <div className="saved-points-map">{markers.length ? <MapPanel key={markers.map(marker => marker.id).join(',')}
+      {points.length > 0 && <div className="saved-points-map">{markers.length ? <MapPanel key={markers.map(marker => marker.id).join(',')}
         routes={noRoutes} markers={markers} enabled={mapsEnabled} pathPreview={pathPreview} /> :
         <div className="panel point-map-empty"><Empty icon={<MapPin />} title={matches.length ?
-          'Nenhum ponto selecionado corresponde à pesquisa.' : 'Nenhum ponto corresponde à pesquisa.'} /></div>}</div>
+          'Nenhum ponto selecionado corresponde à pesquisa.' : 'Nenhum ponto corresponde à pesquisa.'} /></div>}</div>}
       <div className="saved-points-toolbar">
         <label className="search-box"><Search size={16} aria-hidden="true" />
           <input type="search" aria-label="Pesquisar pontos" placeholder="Pesquisar pontos…" value={search} onChange={event => setSearch(event.target.value)} />
@@ -488,47 +490,49 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
         </button>
       </div>
       {road?.status === 'error' && <p role="alert" className="error">{road.message}</p>}
-      {shown.length ? <ul className="saved-point-list">{shown.map(point => {
-        const label = savedPointName(point)
-        const order = orderById.get(point.id)
-        const folder = foldersById.get(point.folderId ?? '')
-        return <li className="panel saved-point" key={point.id}>
-          <div className="saved-point-label">
-            <label className="saved-point-select">
-              <input type="checkbox" checked={!!order} aria-label={`Selecionar ${label}`} onChange={event => {
-                const checked = event.target.checked
-                setSelection(current => checked ? [...current, point.id] : current.filter(id => id !== point.id))
-              }} />
-              {!!order && <span aria-label={`Ordem no trajeto: ${order}`}>{order}</span>}
-            </label>
-            <div><strong>{label}</strong>{point.name && <small>{coordinateText(point)}</small>}
-              {!activeFilter && folder && <small>{folder.name}</small>}
-              {sort !== 'name' && <small>Adicionado em {formatDate(point.createdAt)}</small>}
-              <PointNotesTag notes={point.notes} />
-            </div>
+    </>}
+    {shown.length ? <ul className="saved-point-list">{shown.map(point => {
+      const label = savedPointName(point)
+      const order = orderById.get(point.id)
+      const folder = foldersById.get(point.folderId ?? '')
+      return <li className="panel saved-point" key={point.id}>
+        <div className="saved-point-label">
+          <label className="saved-point-select">
+            <input type="checkbox" checked={!!order} aria-label={`Selecionar ${label}`} onChange={event => {
+              const checked = event.target.checked
+              setSelection(current => checked ? [...current, point.id] : current.filter(id => id !== point.id))
+            }} />
+            {!!order && <span aria-label={`Ordem no trajeto: ${order}`}>{order}</span>}
+          </label>
+          <div><strong>{label}</strong>{point.name && <small>{coordinateText(point)}</small>}
+            {!currentFolder && folder && <small>{folder.name}</small>}
+            {sort !== 'name' && <small>Adicionado em {formatDate(point.createdAt)}</small>}
+            <PointNotesTag notes={point.notes} />
           </div>
-          <div className="actions saved-point-actions">
-            <button type="button" className={`icon-button favorite ${point.favorite ? 'is-favorite' : ''}`}
-              aria-pressed={!!point.favorite} aria-label={`Favorito: ${label}`}
-              title={point.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'} onClick={() => favorite(point)}>
-              <Heart size={18} />
-            </button>
-            <PointNavigation point={point} />
-            <ActionMenu label={`Opções de ${label}`}>
-              <button type="button" onClick={() => setDialog({ kind: 'edit', point })}><Pencil size={16} /> Editar</button>
-              {!!folders.length && <button type="button" onClick={() => setFolderDialog({ kind: 'move', points: [point] })}>
-                <FolderInput size={16} /> Mover para pasta
-              </button>}
-              <ArchiveAction archived={point.archived} onClick={() => archive(point)} />
-              <button type="button" className="danger-text" onClick={() => remove(point)}><Trash2 size={16} /> Eliminar</button>
-            </ActionMenu>
-          </div>
-        </li>
-      })}</ul> : <Empty title="Não há pontos com essa pesquisa." />}
-    </> : <div className="panel"><Empty icon={filterFavorites ? <Heart /> : <MapPin />} title={filterFavorites ?
-      (showArchive ? 'Sem pontos favoritos arquivados' : 'Sem pontos favoritos') : showArchive ? 'Sem pontos arquivados' :
-      activeFilter ? 'Sem pontos nesta pasta' : 'Ainda não tens pontos guardados'}
-      text={showArchive || filterFavorites ? undefined : 'Cola coordenadas ou importa marcadores exportados do Google My Maps.'} /></div>}
+        </div>
+        <div className="actions saved-point-actions">
+          <button type="button" className={`icon-button favorite ${point.favorite ? 'is-favorite' : ''}`}
+            aria-pressed={!!point.favorite} aria-label={`Favorito: ${label}`}
+            title={point.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'} onClick={() => favorite(point)}>
+            <Heart size={18} />
+          </button>
+          <PointNavigation point={point} />
+          <ActionMenu label={`Opções de ${label}`}>
+            <button type="button" onClick={() => setDialog({ kind: 'edit', point })}><Pencil size={16} /> Editar</button>
+            {!!folders.length && <button type="button" onClick={() => setFolderDialog({ kind: 'move', points: [point] })}>
+              <FolderInput size={16} /> Mover para pasta
+            </button>}
+            <ArchiveAction archived={point.archived} onClick={() => archive(point)} />
+            <button type="button" className="danger-text" onClick={() => remove(point)}><Trash2 size={16} /> Eliminar</button>
+          </ActionMenu>
+        </div>
+      </li>
+    })}</ul> : <div className="panel"><Empty icon={filterFavorites ? <Heart /> : <MapPin />}
+      title={canSearch && search.trim() ? 'Não há pontos com essa pesquisa.' : currentFolder ? 'Sem pontos nesta pasta' :
+        canSearch ? 'Sem pontos na raiz' : filterFavorites ? (showArchive ? 'Sem pontos favoritos arquivados' : 'Sem pontos favoritos') :
+          showArchive ? 'Sem pontos arquivados' : 'Ainda não tens pontos guardados'}
+      text={!canSearch && !currentFolder && !showArchive && !filterFavorites && !orderedFolders.length ?
+        'Cola coordenadas ou importa marcadores exportados do Google My Maps.' : undefined} /></div>}
     {dialog && <PointEditor dialog={dialog} mapsEnabled={mapsEnabled} save={(points, expected) =>
       save(dialog.kind !== 'edit' && currentFolder ? points.map(point => ({ ...point, folderId: currentFolder.id })) : points, expected)}
       close={() => setDialog(undefined)} />}
