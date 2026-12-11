@@ -67,12 +67,12 @@ function getData(routes: Route[], calculated?: Computed, colors = mapColors): Ma
   return { lines, pins, points: [...lines.flatMap(line => line.points), ...pins] }
 }
 
-function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded, viewZoomLimit, labels, revealNames }: {
+function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded, viewZoomLimit, labels, toggleNames }: {
   data: MapData; camera: MapCamera; setCamera: Dispatch<SetStateAction<MapCamera>>
   tilesEnabled: boolean; preview: boolean; expanded: boolean
   viewZoomLimit: RefObject<number>
   labels: PinLabels
-  revealNames: () => void
+  toggleNames: () => void
 }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const surfaceRef = useRef<HTMLDivElement>(null)
@@ -296,7 +296,7 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded, 
           const [x, y] = view.project(pin)
           return Math.hypot(event.clientX - rect.left - x, event.clientY - rect.top - y) <= 13
         })
-        if (!onPin) revealNames()
+        if (!onPin) toggleNames()
       }}
       onLostPointerCapture={event => { if (drag.current?.pointerId === event.pointerId) drag.current = null }} />
     {view && data.pins.map((pin, index) => {
@@ -350,7 +350,7 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
   const [selectedPin, selectPin] = useState('')
   const [showNames, setShowNames] = useState(false)
   const labels = { all: showNames, selected: selectedPin, select: selectPin }
-  const revealNames = useCallback(() => { selectPin(''); setShowNames(true) }, [])
+  const toggleNames = useCallback(() => { selectPin(''); setShowNames(showing => !showing) }, [])
   const [routing, setRouting] = useState(false)
   const [routingError, setRoutingError] = useState('')
   const autoAttempt = useRef('')
@@ -449,9 +449,9 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
   }, [expanded, googleVisible])
   useEffect(() => {
     if (!googleVisible) return
-    const listener = map.current?.addListener('click', revealNames)
+    const listener = map.current?.addListener('click', toggleNames)
     return () => listener?.remove()
-  }, [googleVisible, revealNames])
+  }, [googleVisible, toggleNames])
   useEffect(() => {
     if (!expanded) return
     const close = (event: KeyboardEvent) => {
@@ -485,7 +485,7 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
       </GooglePinOverlay>
     })}
     {!googleVisible && <OfflineMap data={offline} camera={camera} setCamera={setCamera} tilesEnabled={streetTiles}
-      preview={!!preview} expanded={expanded} viewZoomLimit={viewZoomLimit} labels={labels} revealNames={revealNames} />}
+      preview={!!preview} expanded={expanded} viewZoomLimit={viewZoomLimit} labels={labels} toggleNames={toggleNames} />}
     {!preview && <div className="map-context">
       {googleVisible ? 'Mapa Google' : offline.lines.some(line => line.schematic) ? 'Traçado esquemático' :
         showsOpenRoute ? 'Traçado calculado' : offline.lines.length ? 'Traçado guardado' : offline.points.length ? 'Pontos' :
