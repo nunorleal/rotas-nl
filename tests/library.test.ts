@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { directionsUrl, emailAccessCredentials, googleLink, myMapsExportUrl, parseDirections, wazeUrl } from '../src/links.ts'
 import { clearStaleOpenRoute, createEntity, defaultCategories, duplicateRoute, km, newPoint, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, totals, travelSummary, tripRoutes } from '../src/model.ts'
-import { calculateOpenRoute } from '../src/openrouteservice.ts'
+import { calculateOpenRoute, roadDistanceMatrix } from '../src/openrouteservice.ts'
+import { shortestPointPath } from '../src/pointPath.ts'
 import { resolveLink } from '../server/resolve.ts'
 import { cloudPayload, cloudTable, deleteItem, entryKey, libraryFrom, receiveCloud, recoverItem, saveChanges, type State, type RecordValue } from '../src/storage.ts'
 import { csvCell, exportRoute, readBackup } from '../src/transfer.ts'
@@ -157,6 +158,24 @@ test('interpreta apenas um resumo com quilómetros e duração', () => {
   assert.deepEqual(travelSummary('4h 22m · 1 215 km'), { distance: 1215, duration: 262 })
   assert.equal(travelSummary('4 h (215 km) ou 5 h (240 km)'), undefined)
   assert.equal(travelSummary('215 km'), undefined)
+})
+test('mantém a partida e encontra a ordem mais curta pela distância em linha reta ou por estrada', async t => {
+  const points = [0, 3, -2, 1].map((lng, id) => ({ id, coords: { lat: 0, lng } }))
+  assert.deepEqual(shortestPointPath(points)?.points.map(point => point.id), [0, 2, 3, 1])
+  const matrix = [[0, 1, 50, null], [40, 0, 2, 20], [30, 50, 0, 3], [40, 50, null, 0]]
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, 'https://api.heigit.org/openrouteservice/v2/matrix/driving-car')
+    assert.deepEqual(JSON.parse(String(init.body)), {
+      locations: [[0, 0], [3, 0], [-2, 0], [1, 0]], metrics: ['distance'], units: 'km',
+    })
+    return Response.json({ distances: matrix })
+  })
+  const distances = await roadDistanceMatrix(points.map(point => point.coords), 'teste')
+  const path = shortestPointPath(points, distances)
+  assert.equal(distances[0][3], Infinity)
+  assert.equal(path?.distance, 6)
+  assert.deepEqual(path?.points.map(point => point.id), [0, 1, 2, 3])
+  assert.equal(shortestPointPath(points.slice(0, 2), [[0, Infinity], [1, 0]]), undefined)
 })
 test('calcula distância, duração e traçado por estrada e invalida a estimativa após alterar o percurso', async t => {
   const route = {

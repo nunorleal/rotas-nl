@@ -11,7 +11,7 @@ import { Statistics } from './Statistics.tsx'
 import { TripDetail, TripLibrary } from './Trips.tsx'
 import { AppVersion, ConfirmDeletion, Empty, PageTitle } from './ui.tsx'
 import { cloud, useLibrary } from './useLibrary.ts'
-import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newPoint, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today,
+import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today,
   type Category, type Route, type SavedPoint, type Settings, type Status, type Trip } from './model.ts'
 import { download, exportCsv, exportRoute, importGeo, readBackup } from './transfer.ts'
 import { calculateOpenRoute, needsRoadCalculation, openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
@@ -346,14 +346,7 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
         setToast({ message: 'Ponto eliminado.', error: false, undo: { kind: 'saved_points', id: point.id } })
       },
     })}
-    createRoute={points => {
-      const [origin, ...stops] = points.map(point => newPoint(savedPointName(point), point.coords))
-      const destination = stops.pop()
-      if (!destination) return
-      setEditor({ kind: 'route', editing: false, value: {
-        ...newRoute(), name: `${origin.label} – ${destination.label}`.slice(0, 180), origin, destination, waypoints: stops,
-      } })
-    }} />
+    createRoute={value => setEditor({ kind: 'route', editing: false, value })} />
   else if (page === 'mapa') {
     const selected = visibleRoutes.find(route => route.id === mapSelected)
     const mapRoutes = selected ? [selected] : visibleRoutes.filter(route => route.tracks.length ||

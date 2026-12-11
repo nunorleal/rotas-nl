@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { createPortal } from 'react-dom'
 import type { Coords } from './model.ts'
 
-export type EditableMapPin = Coords & { id: string; label: string; color: string; open: () => void }
+export type EditableMapPin = Coords & { id: string; label: string; color: string; text?: string; open: () => void }
 export type PinLabels = { all: boolean; selected: string; select: (id: string) => void }
 
 export function MapVisitPin({ pin, labels, style }: { pin: EditableMapPin; labels: PinLabels; style?: CSSProperties }) {
@@ -58,7 +58,7 @@ export function MapVisitPin({ pin, labels, style }: { pin: EditableMapPin; label
       if (touchAction.current === 'show' && event.detail > 0) labels.select(revealed ? '' : pin.id)
       else { labels.select(''); pin.open() }
     }}>
-    <span className="map-visit-dot" style={{ backgroundColor: pin.color }} aria-hidden="true">•</span>
+    <span className="map-visit-dot" style={{ backgroundColor: pin.color }} aria-hidden="true">{pin.text ?? '•'}</span>
     <span className="map-visit-name" aria-hidden="true">{pin.label}</span>
   </button>
 }

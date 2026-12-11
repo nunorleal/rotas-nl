@@ -41,6 +41,25 @@ export async function identifyLocality(coords: Coords, key: string) {
 
 const finitePositive = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0
+
+export async function roadDistanceMatrix(points: Coords[], key: string): Promise<number[][]> {
+  const response = await fetch('https://api.heigit.org/openrouteservice/v2/matrix/driving-car', {
+    method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
+    headers: { Authorization: key, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(20000),
+    body: JSON.stringify({ locations: points.map(({ lat, lng }) => [lng, lat]), metrics: ['distance'], units: 'km' }),
+  }).catch(() => { throw new Error('Não foi possível ligar ao openrouteservice. Tenta novamente.') })
+  if (response.status === 401 || response.status === 403) throw new Error('Confirma a chave e o limite disponível na conta HeiGIT.')
+  if (response.status === 429) throw new Error('O limite de pedidos do openrouteservice foi atingido.')
+  if (!response.ok) throw new Error('Não foi possível calcular as distâncias por estrada entre estes pontos.')
+  const { distances } = await response.json() as { distances?: unknown[][] }
+  if (!Array.isArray(distances) || distances.length !== points.length ||
+    distances.some(row => !Array.isArray(row) || row.length !== points.length ||
+      row.some(distance => distance !== null && !finitePositive(distance)))) {
+    throw new Error('O openrouteservice devolveu distâncias incompletas.')
+  }
+  return distances.map(row => row.map(distance => finitePositive(distance) ? distance : Infinity))
+}
+
 type Measure = { distance?: unknown; duration?: unknown }
 type Feature = { geometry?: { type?: string; coordinates?: unknown[] }; properties?: { summary?: Measure; segments?: Measure[] } }
 
@@ -53,7 +72,7 @@ async function roadErrorCode(response: Response): Promise<number | undefined> {
   return body?.error?.code
 }
 
-export async function calculateOpenRoute(route: Route, key: string): Promise<OpenRouteEstimate> {
+export async function calculateOpenRoute(route: Route, key: string, preference?: 'shortest'): Promise<OpenRouteEstimate> {
   const profile = profiles[route.mode]
   if (!profile) throw new Error('O openrouteservice não calcula percursos de transportes públicos.')
   const points = [route.origin, ...route.waypoints, route.destination].map(point => point.coords)
@@ -66,12 +85,13 @@ export async function calculateOpenRoute(route: Route, key: string): Promise<Ope
     profile === 'driving-car' && route.tolls && 'tollways',
   ].filter(Boolean)
   const fingerprint = openRouteFingerprint(route)
-  const pendingKey = key + ':' + fingerprint
+  const pendingKey = key + ':' + fingerprint + ':' + (preference ?? '')
   const previous = pending.get(pendingKey)
   if (previous) return previous
   const request = (async () => {
     const signal = AbortSignal.timeout(20000)
-    const body = { coordinates, units: 'm', ...(avoids.length ? { options: { avoid_features: avoids } } : {}) }
+    const body = { coordinates, units: 'm', ...(preference ? { preference } : {}),
+      ...(avoids.length ? { options: { avoid_features: avoids } } : {}) }
     const directions = (payload: typeof body & { radiuses?: number[] }) => fetch('https://api.heigit.org/openrouteservice/v2/directions/' + profile + '/geojson', {
       method: 'POST', signal, credentials: 'omit', referrerPolicy: 'no-referrer',
       redirect: 'error', headers: { Authorization: key, 'Content-Type': 'application/json' },

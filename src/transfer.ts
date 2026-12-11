@@ -2,6 +2,7 @@ import { strFromU8, unzipSync } from 'fflate'
 import { createEntity, newPoint, newRoute, newTrip, statuses, modes, categoryIcons, visitColors, openRoutePathLimit, savedPointNotesLimit, type Coords, type Library, type Point, type PointFolder, type Route, type SavedPoint, type Trip } from './model.ts'
 import { googleLink, myMapsExportUrl } from './links.ts'
 import { validOpenRouteKey } from './openrouteservice.ts'
+import { distanceBetween } from './pointPath.ts'
 
 const maxFile = 25 * 1024 * 1024
 const maxNodes = 50000
@@ -97,12 +98,6 @@ function placemarkTracks(mark: Element) {
   return tracks.filter(track => track.length > 1)
 }
 
-function trackDistance(a: Coords, b: Coords) {
-  const radians = Math.PI / 180
-  const chord = Math.sin((b.lat - a.lat) * radians / 2) ** 2 +
-    Math.cos(a.lat * radians) * Math.cos(b.lat * radians) * Math.sin((b.lng - a.lng) * radians / 2) ** 2
-  return 12742 * Math.asin(Math.sqrt(Math.min(1, chord)))
-}
 
 const plainNotes = (value: string) => value.replace(/<\/?(?:br|p|div|li)\b[^>]*>/gi, '\n').replace(/<[^>]*>/g, '').trim()
 export type MyMapsTrip = { trip: Trip; routes: Route[]; visits: SavedPoint[] }
@@ -129,7 +124,7 @@ export async function importMyMapsTrip(file: File): Promise<MyMapsTrip> {
     const layerRoutes = entries.filter(entry => entry.tracks.length).map(entry => {
       const route = imported(entry.name, entry.notes, entry.tracks, [], stage || trip.name)
       const distance = entry.tracks.reduce((total, track) =>
-        total + track.slice(1).reduce((sum, point, index) => sum + trackDistance(track[index], point), 0), 0)
+        total + track.slice(1).reduce((sum, point, index) => sum + distanceBetween(track[index], point), 0), 0)
       nodeCount += entry.tracks.reduce((sum, track) => sum + track.length, 0)
       return { ...route, tripId: trip.id, stage, distance: Math.round(distance * 10) / 10, status: 'Planeado' as const }
     })
@@ -139,7 +134,7 @@ export async function importMyMapsTrip(file: File): Promise<MyMapsTrip> {
     for (const entry of entries) {
       for (const point of entry.points) {
         nodeCount++
-        const endpoint = endpoints.find(endpoint => endpoint.coords && trackDistance(endpoint.coords, point.coords) <= 0.015)
+        const endpoint = endpoints.find(endpoint => endpoint.coords && distanceBetween(endpoint.coords, point.coords) <= 0.015)
         if (endpoint && point.name) {
           endpoint.label = point.name
         } else {

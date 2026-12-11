@@ -9,7 +9,7 @@ export const mapColors = ['#0b9d83', '#5177d7', '#9b5bca', '#b96d18', '#ce5572',
 const homeMapColors = ['#d76210', '#748a9e', '#92766a', '#7c829b', '#6d958a', '#a2758d']
 type Pin = Coords & { label: string; color: string; text: string; id?: string; open?: () => void }
 const editablePin = (pin: Pin): pin is Pin & EditableMapPin => !!(pin.id && pin.open)
-type Marker = { coords: Coords; label: string; color?: string; id?: string; open?: () => void }
+type Marker = { coords: Coords; label: string; color?: string; text?: string; id?: string; open?: () => void }
 type Line = { points: Coords[]; color: string; schematic: boolean }
 type MapData = { lines: Line[]; pins: Pin[]; points: Coords[] }
 type MapCamera = { zoom: number; offset: [number, number] }
@@ -42,8 +42,9 @@ function anchoredZoom(camera: MapCamera, zoomLimit: number, factor: number, star
   return { zoom, offset: [end[0] - (start[0] - x) * ratio, end[1] - (start[1] - y) * ratio] }
 }
 
-function getData(routes: Route[], calculated?: Computed, colors = mapColors): MapData {
-  const lines: Line[] = [], pins: Pin[] = []
+function getData(routes: Route[], calculated?: Computed, colors = mapColors, path?: { coords: Coords[]; road?: boolean }): MapData {
+  const lines: Line[] = path ? [{ points: path.coords, color: colors[0], schematic: !path.road }] : []
+  const pins: Pin[] = []
   for (const [routeIndex, route] of routes.entries()) {
     const color = colors[routeIndex % colors.length]
     const routePoints = [route.origin, ...route.waypoints, route.destination]
@@ -310,19 +311,20 @@ function OfflineMap({ data, camera, setCamera, tilesEnabled, preview, expanded, 
   </div>
 }
 
-export function MapPanel({ routes, markers, calculated, located, enabled, fullscreen = true, preview, onCalculate, autoCalculate = false, home }: {
+export function MapPanel({ routes, markers, calculated, located, enabled, fullscreen = true, preview, pathPreview, onCalculate, autoCalculate = false, home }: {
   routes: Route[]; calculated?: Computed; located?: Coords & { label: string }; enabled: boolean; fullscreen?: boolean
   markers?: Marker[]
   preview?: { label: string; open: () => void }
+  pathPreview?: { coords: Coords[]; summary: string; road?: boolean }
   onCalculate?: (routes: Route[]) => Promise<void>
   autoCalculate?: boolean
   home?: { details?: ReactNode }
 }) {
   const colors = home ? homeMapColors : mapColors
-  const savedPins = useMemo(() => markers?.map(({ coords, color, ...marker }) =>
-    ({ ...coords, ...marker, color: color ?? '#b9520b', text: '•' })) ?? [], [markers])
+  const savedPins = useMemo(() => markers?.map(({ coords, color, text, ...marker }) =>
+    ({ ...coords, ...marker, color: color ?? '#b9520b', text: text ?? '•' })) ?? [], [markers])
   const data = useMemo(() => {
-    const data = getData(routes, calculated, colors)
+    const data = getData(routes, calculated, colors, pathPreview)
     data.pins.push(...savedPins)
     data.points.push(...savedPins)
     if (located) {
@@ -330,12 +332,12 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
       data.points.push(located)
     }
     return data
-  }, [routes, calculated, located, colors, savedPins])
+  }, [routes, calculated, located, colors, savedPins, pathPreview])
   const offline = useMemo(() => {
     if (!calculated && !located) return data
-    const base = getData(routes, undefined, colors)
+    const base = getData(routes, undefined, colors, pathPreview)
     return { ...base, pins: [...base.pins, ...savedPins], points: [...base.points, ...savedPins] }
-  }, [routes, calculated, located, data, colors, savedPins])
+  }, [routes, calculated, located, data, colors, savedPins, pathPreview])
   const ref = useRef<HTMLDivElement>(null)
   const map = useRef<google.maps.Map | null>(null)
   const viewZoomLimit = useRef(1)
@@ -357,8 +359,8 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
   const load = !preview && !!browserKey && enabled && online
   const googleVisible = load && ready && !error
   const streetTiles = enabled && online && !googleVisible && offline.points.length > 0
-  const showsOpenRoute = (!googleVisible || !calculated?.path.length || routes.length > 1) &&
-    routes.some(route => currentOpenRoute(route))
+  const showsOpenRoute = pathPreview?.road || ((!googleVisible || !calculated?.path.length || routes.length > 1) &&
+    routes.some(route => currentOpenRoute(route)))
   const missingRoads = onCalculate && online && !calculated?.path.length ? routes.filter(needsRoadCalculation) : []
   const autoRoute = autoCalculate && missingRoads.length === 1 ? missingRoads[0] : undefined
   async function calculateRoads(pending: Route[]) {
@@ -487,7 +489,7 @@ export function MapPanel({ routes, markers, calculated, located, enabled, fullsc
     {!googleVisible && <OfflineMap data={offline} camera={camera} setCamera={setCamera} tilesEnabled={streetTiles}
       preview={!!preview} expanded={expanded} viewZoomLimit={viewZoomLimit} labels={labels} toggleNames={toggleNames} />}
     {!preview && <div className="map-context">
-      {googleVisible ? 'Mapa Google' : offline.lines.some(line => line.schematic) ? 'Traçado esquemático' :
+      {pathPreview ? pathPreview.summary : googleVisible ? 'Mapa Google' : offline.lines.some(line => line.schematic) ? 'Traçado esquemático' :
         showsOpenRoute ? 'Traçado calculado' : offline.lines.length ? 'Traçado guardado' : offline.points.length ? 'Pontos' :
           error || (load ? 'A carregar o mapa…' : 'Sem mapa online')}
       {!googleVisible && offline.points.length > 0 && error && <small>{error}</small>}

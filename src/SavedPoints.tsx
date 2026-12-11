@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ChevronRight, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2 } from 'lucide-react'
 import { pointUrl, wazeUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
-import { coordinates, createEntity, formatDate, normalize, savedPointNotesLimit, visitColors, type PointFolder, type Route, type SavedPoint } from './model.ts'
+import { coordinates, createEntity, duration, formatDate, km, newPoint, newRoute, normalize, savedPointNotesLimit, visitColors,
+  withOpenRoute, type OpenRouteEstimate, type PointFolder, type Route, type SavedPoint } from './model.ts'
+import { calculateOpenRoute, openRouteKey, roadDistanceMatrix } from './openrouteservice.ts'
+import { shortestPointPath } from './pointPath.ts'
 import { importSavedPoints } from './transfer.ts'
 import { ActionMenu, ArchiveAction, ArchiveToggle, Empty, Field, Modal, NavigationLogo, PageTitle } from './ui.tsx'
 
@@ -10,6 +13,16 @@ type PointDraft = Pick<SavedPoint, 'name' | 'coords' | 'notes'>
 const noRoutes: Route[] = []
 const coordinateText = ({ coords }: PointDraft) => `${coords.lat}, ${coords.lng}`
 export const savedPointName = (point: PointDraft) => point.name || coordinateText(point)
+
+function routeFromPoints(points: SavedPoint[]): Route {
+  const [origin, ...stops] = points.map(point => newPoint(savedPointName(point), point.coords))
+  const destination = stops.pop()!
+  return { ...newRoute(), name: `${origin.label} – ${destination.label}`.slice(0, 180), origin, destination, waypoints: stops }
+}
+
+type RoadPreview = { key: string } & (
+  { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; order: string[]; estimate: OpenRouteEstimate }
+)
 
 export function searchSavedPoints(points: SavedPoint[], search: string) {
   const text = search.trim()
@@ -206,7 +219,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
   saveFolder, removeFolder, movePoints }: {
   points: SavedPoint[]; folders: PointFolder[]; mapsEnabled: boolean
   save: (points: SavedPoint[], expected?: string) => Promise<void>
-  remove: (point: SavedPoint) => void; archive: (point: SavedPoint) => void; createRoute: (points: SavedPoint[]) => void
+  remove: (point: SavedPoint) => void; archive: (point: SavedPoint) => void; createRoute: (route: Route) => void
   saveFolder: (folder: PointFolder, expected?: string) => Promise<void>
   removeFolder: (folder: PointFolder) => void
   movePoints: (ids: string[], folderId?: string) => Promise<void>
@@ -220,6 +233,8 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
   const [showArchive, setShowArchive] = useState(false)
   const [openFolderId, setOpenFolderId] = useState('')
   const [sort, setSort] = useState('name')
+  const [roadPreview, setRoadPreview] = useState<RoadPreview>()
+  const roadRequest = useRef(0)
   const orderedFolders = [...folders].sort((a, b) => a.name.localeCompare(b.name, 'pt'))
   const foldersById = useMemo(() => new Map(folders.map(folder => [folder.id, folder])), [folders])
   const currentFolder = foldersById.get(openFolderId)
@@ -249,18 +264,61 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
     setSearch('')
     setSelection([])
   }
-  const byId = new Map(points.map(point => [point.id, point]))
-  const selected = selection.flatMap(id => {
-    const point = byId.get(id)
-    return point ? [point] : []
-  })
-  const orderById = new Map(selected.map((point, index) => [point.id, index + 1]))
+  const selected = useMemo(() => {
+    const byId = new Map(points.map(point => [point.id, point]))
+    return selection.flatMap(id => {
+      const point = byId.get(id)
+      return point ? [point] : []
+    })
+  }, [points, selection])
   const matches = useMemo(() => searchSavedPoints(points, search), [points, search])
+  const selectedMatches = useMemo(() => {
+    const matchingIds = new Set(matches.map(point => point.id))
+    return selected.filter(point => matchingIds.has(point.id))
+  }, [matches, selected])
+  const path = useMemo(() => shortestPointPath(selectedMatches), [selectedMatches])
+  const pathKey = JSON.stringify(selectedMatches.map(({ id, coords }) => [id, coords.lat, coords.lng]))
+  const road = roadPreview?.key === pathKey ? roadPreview : undefined
+  const calculatedRoad = road?.status === 'ready' ? road : undefined
+  const orderedPoints = useMemo(() => {
+    if (!calculatedRoad) return path?.points
+    const pointsById = new Map(selectedMatches.map(point => [point.id, point]))
+    return calculatedRoad.order.map(id => pointsById.get(id)!)
+  }, [calculatedRoad, path, selectedMatches])
+  const pathPreview = useMemo(() => calculatedRoad ? {
+    coords: calculatedRoad.estimate.path, road: true,
+    summary: `${km(calculatedRoad.estimate.distance)} por estrada · ${duration(calculatedRoad.estimate.duration)}`,
+  } : path && {
+    coords: path.points.map(point => point.coords),
+    summary: `${path.exact ? 'Percurso mais curto' : 'Percurso aproximado'} · ${km(path.distance)} em linha reta`,
+  }, [calculatedRoad, path])
+  const orderById = new Map((orderedPoints ?? selectedMatches).map((point, index) => [point.id, index + 1]))
   const markers = useMemo(() => {
-    const ids = new Set(selection)
-    const matchingPoints = selected.length ? matches.filter(point => ids.has(point.id)) : matches
-    return matchingPoints.map(point => visitMarker(point, () => setDialog({ kind: 'edit', point })))
-  }, [matches, selection, selected.length])
+    const matchingPoints = orderedPoints ?? (selected.length ? selectedMatches : matches)
+    return matchingPoints.map((point, index) => ({
+      ...visitMarker(point, () => setDialog({ kind: 'edit', point })), text: orderedPoints ? String(index + 1) : undefined,
+    }))
+  }, [matches, orderedPoints, selected.length, selectedMatches])
+  const calculateRoad = async () => {
+    const key = openRouteKey()
+    if (!key || selectedMatches.length < 2 || selectedMatches.length > 50 || road?.status === 'loading') return
+    const request = ++roadRequest.current
+    setRoadPreview({ key: pathKey, status: 'loading' })
+    try {
+      const distances = selectedMatches.length > 2 ? await roadDistanceMatrix(selectedMatches.map(point => point.coords), key) : undefined
+      if (request !== roadRequest.current) return
+      const optimized = shortestPointPath(selectedMatches, distances)
+      if (!optimized) throw new Error('Não foi encontrado um percurso por estrada que ligue os pontos selecionados.')
+      const route = routeFromPoints(optimized.points)
+      const estimate = await calculateOpenRoute(route, key, 'shortest')
+      if (request === roadRequest.current) setRoadPreview({
+        key: pathKey, status: 'ready', order: optimized.points.map(point => point.id), estimate,
+      })
+    } catch (reason) {
+      if (request === roadRequest.current) setRoadPreview({ key: pathKey, status: 'error',
+        message: reason instanceof Error ? reason.message : 'Não foi possível calcular por estrada.' })
+    }
+  }
   const shown = [...matches]
     .sort((a, b) => {
       const byName = savedPointName(a).localeCompare(savedPointName(b), 'pt')
@@ -324,7 +382,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
     </section>}
     {points.length ? <>
       <div className="saved-points-map">{markers.length ? <MapPanel key={markers.map(marker => marker.id).join(',')}
-        routes={noRoutes} markers={markers} enabled={mapsEnabled} /> :
+        routes={noRoutes} markers={markers} enabled={mapsEnabled} pathPreview={pathPreview} /> :
         <div className="panel point-map-empty"><Empty icon={<MapPin />} title={matches.length ?
           'Nenhum ponto selecionado corresponde à pesquisa.' : 'Nenhum ponto corresponde à pesquisa.'} /></div>}</div>
       <div className="saved-points-toolbar">
@@ -339,9 +397,20 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
         {!!selected.length && <span role="status">{selected.length} {selected.length === 1 ? 'ponto selecionado' : 'pontos selecionados'}</span>}
         {!!selected.length && !!folders.length && <button type="button" className="button secondary"
           onClick={() => setFolderDialog({ kind: 'move', points: selected })}><FolderInput size={17} /> Mover para pasta</button>}
-        <button type="button" className="button secondary" disabled={selected.length < 2}
-          onClick={() => createRoute(selected)}><RouteIcon size={17} /> Criar trajeto</button>
+        {path && !calculatedRoad && (selectedMatches.length > 50 ? <span>Até 50 pontos no cálculo por estrada.</span> : openRouteKey() ?
+          <button type="button" className="button secondary" disabled={road?.status === 'loading'} onClick={() => void calculateRoad()}>
+            <RouteIcon size={17} /> {road?.status === 'loading' ? 'A calcular…' : 'Calcular por estrada'}
+          </button> : <a className="button secondary" href="#definicoes">Configurar cálculo por estrada</a>)}
+        <button type="button" className="button secondary" disabled={!orderedPoints || road?.status === 'loading'}
+          onClick={() => {
+            if (!orderedPoints) return
+            const route = routeFromPoints(orderedPoints)
+            createRoute(calculatedRoad ? withOpenRoute(route, calculatedRoad.estimate) : route)
+          }}>
+          <RouteIcon size={17} /> Criar trajeto
+        </button>
       </div>
+      {road?.status === 'error' && <p role="alert" className="error">{road.message}</p>}
       {shown.length ? <ul className="saved-point-list">{shown.map(point => {
         const label = savedPointName(point)
         const order = orderById.get(point.id)
