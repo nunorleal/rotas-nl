@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ChevronRight, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, MapPin, Pencil, Plus, Route as RouteIcon, Search, Trash2 } from 'lucide-react'
-import { pointUrl } from './links.ts'
+import { pointUrl, wazeUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { coordinates, createEntity, formatDate, normalize, visitColors, type PointFolder, type Route, type SavedPoint } from './model.ts'
 import { importSavedPoints } from './transfer.ts'
@@ -10,9 +10,6 @@ type PointDraft = Pick<SavedPoint, 'name' | 'coords'>
 const noRoutes: Route[] = []
 const coordinateText = ({ coords }: PointDraft) => `${coords.lat}, ${coords.lng}`
 export const savedPointName = (point: PointDraft) => point.name || coordinateText(point)
-const wazeUrl = (point: PointDraft) => 'https://waze.com/ul?' + new URLSearchParams({
-  ll: coordinateText(point).replace(' ', ''), navigate: 'yes',
-})
 
 export type PointDialog = { kind: 'paste' } | { kind: 'edit'; point: SavedPoint } | { kind: 'review'; points: PointDraft[] }
 const pageSize = 30

@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { directionsUrl, emailAccessCredentials, googleLink, myMapsExportUrl, parseDirections } from '../src/links.ts'
+import { directionsUrl, emailAccessCredentials, googleLink, myMapsExportUrl, parseDirections, wazeUrl } from '../src/links.ts'
 import { clearStaleOpenRoute, createEntity, defaultCategories, duplicateRoute, km, newPoint, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, totals, travelSummary, tripRoutes } from '../src/model.ts'
 import { calculateOpenRoute } from '../src/openrouteservice.ts'
 import { resolveLink } from '../server/resolve.ts'
 import { cloudPayload, cloudTable, deleteItem, entryKey, libraryFrom, receiveCloud, recoverItem, saveChanges, type State, type RecordValue } from '../src/storage.ts'
 import { csvCell, exportRoute, readBackup } from '../src/transfer.ts'
+
+test('abre o destino no Waze e dá prioridade às coordenadas', () => {
+  const pinned = new URL(wazeUrl({ label: 'Praça do Município', coords: { lat: 38.7088, lng: -9.1367 } }))
+  assert.equal(pinned.origin + pinned.pathname, 'https://waze.com/ul')
+  assert.deepEqual(Object.fromEntries(pinned.searchParams), { ll: '38.7088,-9.1367', navigate: 'yes' })
+  const named = new URL(wazeUrl({ label: '  Praça do Município, Lisboa  ' }))
+  assert.deepEqual(Object.fromEntries(named.searchParams), { q: 'Praça do Município, Lisboa', navigate: 'yes' })
+  assert.equal(wazeUrl({ label: ' ' }), '')
+})
 
 test('importa links My Maps apenas pelo identificador no ponto de exportação da Google', () => {
   const id = 'Mapa-Exemplo_1234'

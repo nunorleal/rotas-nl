@@ -119,3 +119,11 @@ export function directionsUrl(origin: string, destination: string, via: string[]
 export function pointUrl(point: string) {
   return 'https://www.google.com/maps/search/?' + new URLSearchParams({ api: '1', query: point })
 }
+
+export function wazeUrl({ coords, label }: { coords?: { lat: number; lng: number }; label?: string }) {
+  const query = label?.trim() ?? ''
+  if (!coords && !query) return ''
+  const params = new URLSearchParams(coords ? { ll: `${coords.lat},${coords.lng}` } : { q: query })
+  params.set('navigate', 'yes')
+  return 'https://waze.com/ul?' + params
+}

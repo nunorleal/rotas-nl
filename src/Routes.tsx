@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { CalendarDays, CheckCheck, Clock3, Copy, ExternalLink, FileDown, Heart, LayoutGrid, List, LocateFixed, MapPin, MapPinned, Pencil, Route as RouteIcon, Search, Share2, Sparkles, Trash2 } from 'lucide-react'
 import { browserKey, compute, geocodeAddress, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { MapPanel } from './MapPanel.tsx'
-import { pointUrl } from './links.ts'
+import { pointUrl, wazeUrl } from './links.ts'
 import { currentOpenRoute, duration, formatDate, km, modes, normalize, openUrl, pointName, pointValue, statuses, type Category, type Coords, type Route, type Settings, type Status, type Trip } from './model.ts'
 import { ActionMenu, ArchiveAction, ArchiveToggle, CategoryTag, Cover, Empty, NavigationLogo, PageTitle, StatusPicker } from './ui.tsx'
 
@@ -59,6 +59,7 @@ export function RouteCards({ routes, categories, layout, actions, mapsEnabled }:
 }) {
   return <><div className={`route-collection collection-${layout}`}>{routes.map(route => {
     const category = categories.find(item => item.id === route.categoryId)
+    const waze = wazeUrl(route.destination)
     const ownMap = layout === 'cards' && !route.cover &&
       (route.tracks.some(track => track.length > 1) || [route.origin, ...route.waypoints, route.destination].some(point => point.coords))
     return <article key={route.id} className="route-card">
@@ -85,7 +86,15 @@ export function RouteCards({ routes, categories, layout, actions, mapsEnabled }:
           <div className="route-tags"><CategoryTag category={category} />
             <StatusPicker status={route.status} label={`Estado do trajeto ${route.name}`} onChange={status => actions.setStatus(route, status)} />
           </div>
-          <OpenGoogle route={route} actions={actions} />
+          <div className="route-card-navigation">
+            <OpenGoogle route={route} actions={actions} />
+            {waze ? <a className="button waze" href={waze} target="_blank" rel="noopener noreferrer"
+              aria-label="Abrir no Waze" title="Navegar até ao destino no Waze" onClick={() => actions.opened(route)}
+              onAuxClick={event => { if (event.button === 1) actions.opened(route) }}>
+              <NavigationLogo service="waze" />Waze
+            </a> : <button type="button" className="button secondary" disabled aria-label="Abrir no Waze"
+              title="Indica o destino para navegar no Waze."><NavigationLogo service="waze" />Waze</button>}
+          </div>
         </div>
       </div>
     </article>
