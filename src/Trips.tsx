@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { CalendarDays, ChevronDown, ChevronUp, Clock3, FileUp, FolderOpen, GripVertical, Link2, Luggage, MapPin, Pencil, Plus, Route as RouteIcon, Search, Trash2 } from 'lucide-react'
 import { MapPanel, mapColors } from './MapPanel.tsx'
 import { OpenGoogle, type RouteActions } from './Routes.tsx'
-import { PointEditor, PointNavigation, savedPointName, visitMarker, type PointDialog } from './SavedPoints.tsx'
+import { PointEditor, PointNavigation, PointNotesTag, savedPointName, searchSavedPoints, visitMarker, type PointDialog } from './SavedPoints.tsx'
 import { duration, formatDate, km, normalize, pointName, sum, tripRoutes, visitColors, type Route, type SavedPoint, type Status, type Trip } from './model.ts'
 import { ActionMenu, ArchiveAction, ArchiveToggle, Cover, Empty, Field, Modal, PageTitle, StatusPicker } from './ui.tsx'
 import { importMyMapsTrip, readMyMapsLink, type MyMapsTrip } from './transfer.ts'
@@ -174,7 +174,7 @@ function AddVisitPoints({ available, add, create, close }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const cancel = () => { if (!busy) close() }
-  const filtered = available.filter(point => normalize(savedPointName(point)).includes(normalize(query)))
+  const filtered = searchSavedPoints(available, query)
   return <Modal title="Adicionar pontos de visita" close={cancel}>
     <form className="form-shell" onSubmit={async event => {
       event.preventDefault()
@@ -189,10 +189,10 @@ function AddVisitPoints({ available, add, create, close }: {
           <label className="search-box"><input type="search" aria-label="Pesquisar pontos guardados" placeholder="Pesquisar pontos guardados…"
             value={query} onChange={event => setQuery(event.target.value)} /></label>
           <div className="visit-options">{filtered.map(point => <label key={point.id}>
-            <input type="checkbox" checked={ids.includes(point.id)} disabled={busy} onChange={event => {
+            <input type="checkbox" aria-label={savedPointName(point)} checked={ids.includes(point.id)} disabled={busy} onChange={event => {
               const checked = event.target.checked
               setIds(current => checked ? [...current, point.id] : current.filter(id => id !== point.id))
-            }} />{savedPointName(point)}
+            }} /><span className="visit-option-text">{savedPointName(point)}<PointNotesTag notes={point.notes} /></span>
           </label>)}</div>
           {!filtered.length && <p className="form-hint">Nenhum ponto corresponde à pesquisa.</p>}
         </> : <p className="form-hint">Não há outros pontos guardados para adicionar.</p>}

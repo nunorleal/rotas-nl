@@ -1,5 +1,5 @@
 import { strFromU8, unzipSync } from 'fflate'
-import { createEntity, newPoint, newRoute, newTrip, statuses, modes, categoryIcons, visitColors, openRoutePathLimit, type Coords, type Library, type Point, type PointFolder, type Route, type SavedPoint, type Trip } from './model.ts'
+import { createEntity, newPoint, newRoute, newTrip, statuses, modes, categoryIcons, visitColors, openRoutePathLimit, savedPointNotesLimit, type Coords, type Library, type Point, type PointFolder, type Route, type SavedPoint, type Trip } from './model.ts'
 import { googleLink, myMapsExportUrl } from './links.ts'
 import { validOpenRouteKey } from './openrouteservice.ts'
 
@@ -330,6 +330,7 @@ export async function readBackup(file: File): Promise<{ library: Library; openro
   const savedPoints = library.saved_points === undefined ? [] : library.saved_points
   if (!Array.isArray(savedPoints) || !unique(savedPoints) ||
       !savedPoints.every(point => typeof point.name === 'string' && point.name.length <= 180 && coords(point.coords) &&
+        (point.notes === undefined || (typeof point.notes === 'string' && point.notes.length <= savedPointNotesLimit)) &&
         (point.color === undefined || (typeof point.color === 'string' && Object.hasOwn(visitColors, point.color))) &&
         (point.tripIds === undefined || (Array.isArray(point.tripIds) && point.tripIds.every(id))) &&
         (point.folderId === undefined || id(point.folderId)))) {

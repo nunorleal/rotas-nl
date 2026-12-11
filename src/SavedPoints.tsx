@@ -1,15 +1,31 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ChevronRight, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, MapPin, Pencil, Plus, Route as RouteIcon, Search, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronRight, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2 } from 'lucide-react'
 import { pointUrl, wazeUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
-import { coordinates, createEntity, formatDate, normalize, visitColors, type PointFolder, type Route, type SavedPoint } from './model.ts'
+import { coordinates, createEntity, formatDate, normalize, savedPointNotesLimit, visitColors, type PointFolder, type Route, type SavedPoint } from './model.ts'
 import { importSavedPoints } from './transfer.ts'
 import { ActionMenu, ArchiveAction, ArchiveToggle, Empty, Field, Modal, NavigationLogo, PageTitle } from './ui.tsx'
 
-type PointDraft = Pick<SavedPoint, 'name' | 'coords'>
+type PointDraft = Pick<SavedPoint, 'name' | 'coords' | 'notes'>
 const noRoutes: Route[] = []
 const coordinateText = ({ coords }: PointDraft) => `${coords.lat}, ${coords.lng}`
 export const savedPointName = (point: PointDraft) => point.name || coordinateText(point)
+
+export function searchSavedPoints(points: SavedPoint[], search: string) {
+  const text = search.trim()
+  if (!text) return points
+  const normalizeText = (value: string) => normalize(value).replace(/\s+/g, ' ')
+  const query = normalizeText(text)
+  return points.filter(point => normalizeText(savedPointName(point)).includes(query) ||
+    coordinateText(point).includes(text) || normalizeText(point.notes ?? '').includes(query))
+}
+
+export function PointNotesTag({ notes }: { notes?: string }) {
+  if (!notes?.trim()) return null
+  return <span className="point-notes-tag" title={notes}>
+    <Tag size={13} aria-hidden="true" /><span>{notes}</span>
+  </span>
+}
 
 export type PointDialog = { kind: 'paste' } | { kind: 'edit'; point: SavedPoint } | { kind: 'review'; points: PointDraft[] }
 const pageSize = 30
@@ -35,6 +51,7 @@ export function PointEditor({ dialog, mapsEnabled, close, save }: {
 }) {
   const [text, setText] = useState(dialog.kind === 'edit' ? coordinateText(dialog.point) : '')
   const [name, setName] = useState(dialog.kind === 'edit' ? dialog.point.name : '')
+  const [notes, setNotes] = useState(dialog.kind === 'edit' ? dialog.point.notes ?? '' : '')
   const [color, setColor] = useState(dialog.kind === 'edit' ? dialog.point.color ?? 'Laranja' : 'Laranja')
   const [drafts, setDrafts] = useState(dialog.kind === 'review' ? dialog.points : undefined)
   const [offset, setOffset] = useState(0)
@@ -43,6 +60,8 @@ export function PointEditor({ dialog, mapsEnabled, close, save }: {
   const editing = dialog.kind === 'edit'
   const markers = useMemo(() => drafts?.map(point => ({ coords: point.coords, label: savedPointName(point) })), [drafts])
   const dismiss = () => { if (!busy) close() }
+  const updateDraft = (index: number, patch: Partial<Pick<PointDraft, 'name' | 'notes'>>) =>
+    setDrafts(current => current?.map((draft, i) => i === index ? { ...draft, ...patch } : draft))
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -64,13 +83,13 @@ export function PointEditor({ dialog, mapsEnabled, close, save }: {
         if (dialog.kind === 'edit') {
           if (points.length !== 1) throw new Error('Introduz um único par de coordenadas.')
           setBusy(true)
-          await save([{ ...dialog.point, name: name.trim(), color, coords: points[0].coords }], dialog.point.updatedAt)
+          await save([{ ...dialog.point, name: name.trim(), notes: notes.trim() || undefined, color, coords: points[0].coords }], dialog.point.updatedAt)
           close()
         } else setDrafts(points)
         return
       }
       setBusy(true)
-      await save(drafts.map(point => ({ ...createEntity(), ...point, name: point.name.trim() })))
+      await save(drafts.map(point => ({ ...createEntity(), ...point, name: point.name.trim(), notes: point.notes?.trim() || undefined })))
       close()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Não foi possível guardar os pontos.')
@@ -97,17 +116,23 @@ export function PointEditor({ dialog, mapsEnabled, close, save }: {
           {editing ? <input value={text} onChange={event => setText(event.target.value)} required />
             : <textarea value={text} onChange={event => setText(event.target.value)} placeholder="Aeroporto de Zurique | 47.4617142, 8.5508599" rows={5} required />}
         </Field>}
+        {editing && <Field label="Notas (opcional)" wide>
+          <textarea value={notes} onChange={event => setNotes(event.target.value)} maxLength={savedPointNotesLimit} rows={3} />
+        </Field>}
         {drafts && <div className="full point-review">
           <MapPanel routes={noRoutes} markers={markers} enabled={mapsEnabled} fullscreen={false} />
           <p role="status">{drafts.length === 1 ? '1 ponto' : `${drafts.length} pontos`}</p>
           <div className="point-review-list">
-            {drafts.slice(offset, offset + pageSize).map((point, index) => <Field label={coordinateText(point)} key={offset + index}>
-              <input aria-label={`Nome do ponto ${offset + index + 1} (${coordinateText(point)})`} placeholder="Nome (opcional)"
-                maxLength={180} value={point.name} onChange={event => {
-                  const value = event.target.value
-                  setDrafts(current => current?.map((draft, i) => i === offset + index ? { ...draft, name: value } : draft))
-                }} />
-            </Field>)}
+            {drafts.slice(offset, offset + pageSize).map((point, index) => <div className="point-review-entry" key={offset + index}>
+              <Field label={coordinateText(point)}>
+                <input aria-label={`Nome do ponto ${offset + index + 1} (${coordinateText(point)})`} placeholder="Nome (opcional)"
+                  maxLength={180} value={point.name} onChange={event => updateDraft(offset + index, { name: event.target.value })} />
+              </Field>
+              <Field label="Notas (opcional)">
+                <textarea aria-label={`Notas do ponto ${offset + index + 1}`} rows={2} maxLength={savedPointNotesLimit}
+                  value={point.notes ?? ''} onChange={event => updateDraft(offset + index, { notes: event.target.value })} />
+              </Field>
+            </div>)}
           </div>
           {drafts.length > pageSize && <div className="actions">
             <button type="button" className="button secondary small" disabled={!offset} onClick={() => setOffset(offset - pageSize)}>Anteriores</button>
@@ -230,13 +255,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
     return point ? [point] : []
   })
   const orderById = new Map(selected.map((point, index) => [point.id, index + 1]))
-  const searchText = search.trim()
-  const matches = useMemo(() => {
-    if (!searchText) return points
-    const query = normalize(searchText)
-    return points.filter(point => normalize(savedPointName(point)).includes(query) ||
-      coordinateText(point).includes(searchText))
-  }, [points, searchText])
+  const matches = useMemo(() => searchSavedPoints(points, search), [points, search])
   const markers = useMemo(() => {
     const ids = new Set(selection)
     const matchingPoints = selected.length ? matches.filter(point => ids.has(point.id)) : matches
@@ -339,6 +358,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
             <div><strong>{label}</strong>{point.name && <small>{coordinateText(point)}</small>}
               {!activeFilter && folder && <small>{folder.name}</small>}
               {sort !== 'name' && <small>Adicionado em {formatDate(point.createdAt)}</small>}
+              <PointNotesTag notes={point.notes} />
             </div>
           </div>
           <div className="actions saved-point-actions">
