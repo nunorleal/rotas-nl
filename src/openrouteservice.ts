@@ -42,10 +42,12 @@ export async function identifyLocality(coords: Coords, key: string) {
 const finitePositive = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0
 
-export async function roadDistanceMatrix(points: Coords[], key: string): Promise<number[][]> {
+export async function roadDistanceMatrix(points: Coords[], key: string, signal?: AbortSignal): Promise<number[][]> {
+  const timeout = AbortSignal.timeout(20000)
   const response = await fetch('https://api.heigit.org/openrouteservice/v2/matrix/driving-car', {
     method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
-    headers: { Authorization: key, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(20000),
+    headers: { Authorization: key, 'Content-Type': 'application/json' },
+    signal: signal && AbortSignal.any ? AbortSignal.any([signal, timeout]) : timeout,
     body: JSON.stringify({ locations: points.map(({ lat, lng }) => [lng, lat]), metrics: ['distance'], units: 'km' }),
   }).catch(() => { throw new Error('Não foi possível ligar ao openrouteservice. Tenta novamente.') })
   if (response.status === 401 || response.status === 403) throw new Error('Confirma a chave e o limite disponível na conta HeiGIT.')

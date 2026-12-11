@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ChevronRight, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2 } from 'lucide-react'
 import { pointUrl, wazeUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
@@ -234,7 +234,8 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
   const [openFolderId, setOpenFolderId] = useState('')
   const [sort, setSort] = useState('name')
   const [roadPreview, setRoadPreview] = useState<RoadPreview>()
-  const roadRequest = useRef(0)
+  const [roadRetry, setRoadRetry] = useState(0)
+  const [online, setOnline] = useState(navigator.onLine)
   const orderedFolders = [...folders].sort((a, b) => a.name.localeCompare(b.name, 'pt'))
   const foldersById = useMemo(() => new Map(folders.map(folder => [folder.id, folder])), [folders])
   const currentFolder = foldersById.get(openFolderId)
@@ -246,6 +247,15 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
     focusFolderHeading.current = false
     folderHeading.current?.focus()
   }, [openFolderId])
+  useEffect(() => {
+    const updateConnection = () => setOnline(navigator.onLine)
+    window.addEventListener('online', updateConnection)
+    window.addEventListener('offline', updateConnection)
+    return () => {
+      window.removeEventListener('online', updateConnection)
+      window.removeEventListener('offline', updateConnection)
+    }
+  }, [])
   const visiblePoints = useMemo(() => allPoints.filter(point => !!point.archived === showArchive), [allPoints, showArchive])
   const foldersWithPoints = useMemo(() => {
     const groups = new Map<string, SavedPoint[]>()
@@ -278,8 +288,11 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
   }, [matches, selected])
   const path = useMemo(() => shortestPointPath(selectedMatches), [selectedMatches])
   const pathKey = JSON.stringify(selectedMatches.map(({ id, coords }) => [id, coords.lat, coords.lng]))
+  const roadKey = openRouteKey()
+  const canCalculateRoad = !!roadKey && online && selectedMatches.length >= 2 && selectedMatches.length <= 50
   const road = roadPreview?.key === pathKey ? roadPreview : undefined
   const calculatedRoad = road?.status === 'ready' ? road : undefined
+  const roadPending = canCalculateRoad && (!road || road.status === 'loading')
   const orderedPoints = useMemo(() => {
     if (!calculatedRoad) return path?.points
     const pointsById = new Map(selectedMatches.map(point => [point.id, point]))
@@ -299,26 +312,31 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
       ...visitMarker(point, () => setDialog({ kind: 'edit', point })), text: orderedPoints ? String(index + 1) : undefined,
     }))
   }, [matches, orderedPoints, selected.length, selectedMatches])
-  const calculateRoad = async () => {
-    const key = openRouteKey()
-    if (!key || selectedMatches.length < 2 || selectedMatches.length > 50 || road?.status === 'loading') return
-    const request = ++roadRequest.current
-    setRoadPreview({ key: pathKey, status: 'loading' })
+  const calculateRoad = useEffectEvent(async (selectionKey: string, key: string, signal: AbortSignal) => {
+    if (selectionKey !== pathKey || key !== roadKey || calculatedRoad) return
+    setRoadPreview({ key: selectionKey, status: 'loading' })
     try {
-      const distances = selectedMatches.length > 2 ? await roadDistanceMatrix(selectedMatches.map(point => point.coords), key) : undefined
-      if (request !== roadRequest.current) return
+      const distances = selectedMatches.length > 2 ?
+        await roadDistanceMatrix(selectedMatches.map(point => point.coords), key, signal) : undefined
+      if (signal.aborted) return
       const optimized = shortestPointPath(selectedMatches, distances)
       if (!optimized) throw new Error('Não foi encontrado um percurso por estrada que ligue os pontos selecionados.')
       const route = routeFromPoints(optimized.points)
       const estimate = await calculateOpenRoute(route, key, 'shortest')
-      if (request === roadRequest.current) setRoadPreview({
-        key: pathKey, status: 'ready', order: optimized.points.map(point => point.id), estimate,
+      if (!signal.aborted) setRoadPreview({
+        key: selectionKey, status: 'ready', order: optimized.points.map(point => point.id), estimate,
       })
     } catch (reason) {
-      if (request === roadRequest.current) setRoadPreview({ key: pathKey, status: 'error',
+      if (!signal.aborted) setRoadPreview({ key: selectionKey, status: 'error',
         message: reason instanceof Error ? reason.message : 'Não foi possível calcular por estrada.' })
     }
-  }
+  })
+  useEffect(() => {
+    if (!canCalculateRoad) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => void calculateRoad(pathKey, roadKey, controller.signal), 450)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [canCalculateRoad, pathKey, roadKey, roadRetry])
   const shown = [...matches]
     .sort((a, b) => {
       const byName = savedPointName(a).localeCompare(savedPointName(b), 'pt')
@@ -397,11 +415,16 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, save, rem
         {!!selected.length && <span role="status">{selected.length} {selected.length === 1 ? 'ponto selecionado' : 'pontos selecionados'}</span>}
         {!!selected.length && !!folders.length && <button type="button" className="button secondary"
           onClick={() => setFolderDialog({ kind: 'move', points: selected })}><FolderInput size={17} /> Mover para pasta</button>}
-        {path && !calculatedRoad && (selectedMatches.length > 50 ? <span>Até 50 pontos no cálculo por estrada.</span> : openRouteKey() ?
-          <button type="button" className="button secondary" disabled={road?.status === 'loading'} onClick={() => void calculateRoad()}>
-            <RouteIcon size={17} /> {road?.status === 'loading' ? 'A calcular…' : 'Calcular por estrada'}
-          </button> : <a className="button secondary" href="#definicoes">Configurar cálculo por estrada</a>)}
-        <button type="button" className="button secondary" disabled={!orderedPoints || road?.status === 'loading'}
+        {roadPending && <span role="status">A calcular por estrada…</span>}
+        {path && !calculatedRoad && selectedMatches.length > 50 && <span>Até 50 pontos no cálculo por estrada.</span>}
+        {path && !calculatedRoad && selectedMatches.length <= 50 && !roadKey &&
+          <a className="button secondary" href="#definicoes">Configurar cálculo por estrada</a>}
+        {road?.status === 'error' && canCalculateRoad && <button type="button" className="button secondary"
+          onClick={() => {
+            setRoadPreview({ key: pathKey, status: 'loading' })
+            setRoadRetry(retry => retry + 1)
+          }}>Tentar novamente</button>}
+        <button type="button" className="button secondary" disabled={!orderedPoints || roadPending}
           onClick={() => {
             if (!orderedPoints) return
             const route = routeFromPoints(orderedPoints)
