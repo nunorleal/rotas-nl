@@ -31,13 +31,18 @@ export function RoutePreferences({ value, onChange, disabled }: {
 }) {
   const motorized = value.mode === 'driving' || value.mode === 'two-wheeler'
   const transit = value.mode === 'transit'
+  const TransportIcon = transportOptions.find(([mode]) => mode === value.mode)?.[1] ?? BusFront
   return <fieldset className="route-preferences" aria-label="Preferências de navegação" disabled={disabled}>
-    <div className="actions" role="group" aria-label="Transporte">
-      {transportOptions.map(([mode, icon]) =>
-        <RouteOption key={mode} label={modes[mode]} icon={icon} active={value.mode === mode}
-          onClick={() => { if (mode !== value.mode) onChange({ mode }) }} />)}
-      {transit && <RouteOption label={modes.transit} icon={BusFront} active disabled />}
-    </div>
+    <label className="button primary route-option route-transport" title={modes[value.mode]}>
+      <TransportIcon size={20} aria-hidden="true" />
+      <select aria-label="Transporte" value={value.mode} onChange={event => {
+        const option = transportOptions.find(([mode]) => mode === event.target.value)
+        if (option) onChange({ mode: option[0] })
+      }}>
+        {transit && <option value="transit" disabled>{modes.transit}</option>}
+        {transportOptions.map(([mode]) => <option key={mode} value={mode}>{modes[mode]}</option>)}
+      </select>
+    </label>
     <div className="actions">
       <div className="actions" role="group" aria-label="Critério do percurso">
         <RouteOption label="Recomendado" icon={Gauge} inactiveLabel="Mais curto" inactiveIcon={RouteIcon}
