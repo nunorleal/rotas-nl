@@ -1,6 +1,6 @@
 import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, Bike, CarFront, Compass, Ellipsis, BriefcaseBusiness, Footprints, MapPin, Flag, Palmtree, X, ImagePlus, Plus, MapPinned, Mountain, type LucideIcon } from 'lucide-react'
-import { statuses, type Category, type CategoryIcon, type Status } from './model.ts'
+import { Archive, ArchiveRestore, Bike, BusFront, CarFront, Compass, Ellipsis, BriefcaseBusiness, Euro, Footprints, Gauge, MapPin, Flag, Milestone, Motorbike, Palmtree, Route as RouteIcon, Ship, X, ImagePlus, Plus, MapPinned, Mountain, type LucideIcon } from 'lucide-react'
+import { modes, statuses, type Category, type CategoryIcon, type NavigationPreferences, type Status } from './model.ts'
 import { readPhoto } from './transfer.ts'
 import { version } from '../package.json'
 import googleMapsLogo from './assets/google-maps.png'
@@ -10,13 +10,45 @@ export function NavigationLogo({ service }: { service: 'google-maps' | 'waze' })
   return <img className="navigation-logo" src={service === 'google-maps' ? googleMapsLogo : wazeLogo} width={24} height={24} alt="" />
 }
 
-export function RouteOption({ label, icon, active, inactiveLabel, inactiveIcon, onClick, disabled }: {
+function RouteOption({ label, icon, active, inactiveLabel, inactiveIcon, onClick, disabled }: {
   label: string; icon: LucideIcon; active: boolean; onClick?: () => void; disabled?: boolean
   inactiveLabel?: string; inactiveIcon?: LucideIcon
 }) {
   const Icon = !active && inactiveIcon ? inactiveIcon : icon
   return <button type="button" className="button secondary route-option" title={active ? label : inactiveLabel ?? label} aria-label={label}
     aria-pressed={active} onClick={onClick} disabled={disabled}><Icon size={20} aria-hidden="true" /></button>
+}
+
+const transportOptions = [['driving', CarFront], ['two-wheeler', Motorbike], ['bicycling', Bike], ['walking', Footprints]] as const
+
+export function RoutePreferences({ value, onChange, disabled }: {
+  value: NavigationPreferences; onChange: (change: Partial<NavigationPreferences>) => void; disabled?: boolean
+}) {
+  const motorized = value.mode === 'driving' || value.mode === 'two-wheeler'
+  const transit = value.mode === 'transit'
+  return <fieldset className="route-preferences" aria-label="Preferências de navegação" disabled={disabled}>
+    <div className="actions" role="group" aria-label="Transporte">
+      {transportOptions.map(([mode, icon]) =>
+        <RouteOption key={mode} label={modes[mode]} icon={icon} active={value.mode === mode}
+          onClick={() => { if (mode !== value.mode) onChange({ mode }) }} />)}
+      {transit && <RouteOption label={modes.transit} icon={BusFront} active disabled />}
+    </div>
+    <div className="actions">
+      <div className="actions" role="group" aria-label="Critério do percurso">
+        <RouteOption label="Recomendado" icon={Gauge} inactiveLabel="Mais curto" inactiveIcon={RouteIcon}
+          active={!value.roadPreference} disabled={transit}
+          onClick={() => onChange({ roadPreference: value.roadPreference ? undefined : 'shortest' })} />
+      </div>
+      <div className="actions" role="group" aria-label="Vias permitidas">
+        <RouteOption label="Com portagens" icon={Euro} inactiveLabel="Sem portagens"
+          active={motorized && !value.tolls} disabled={!motorized} onClick={() => onChange({ tolls: !value.tolls })} />
+        <RouteOption label="Com autoestradas" icon={Milestone} inactiveLabel="Sem autoestradas"
+          active={motorized && !value.highways} disabled={!motorized} onClick={() => onChange({ highways: !value.highways })} />
+        <RouteOption label="Com ferries" icon={Ship} inactiveLabel="Sem ferries"
+          active={!transit && !value.ferries} disabled={transit} onClick={() => onChange({ ferries: !value.ferries })} />
+      </div>
+    </div>
+  </fieldset>
 }
 
 export const categoryGlyphs = {

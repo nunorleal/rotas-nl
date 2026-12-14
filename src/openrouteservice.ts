@@ -42,10 +42,12 @@ export async function identifyLocality(coords: Coords, key: string) {
 const finitePositive = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0
 
-export async function roadCostMatrix(points: Coords[], key: string, mode: 'driving' | 'walking',
+export async function roadCostMatrix(points: Coords[], key: string, mode: Route['mode'],
   metric: 'distance' | 'duration', signal?: AbortSignal): Promise<number[][]> {
+  const profile = profiles[mode]
+  if (!profile) throw new Error('O openrouteservice não calcula percursos de transportes públicos.')
   const timeout = AbortSignal.timeout(20000)
-  const response = await fetch('https://api.heigit.org/openrouteservice/v2/matrix/' + profiles[mode], {
+  const response = await fetch('https://api.heigit.org/openrouteservice/v2/matrix/' + profile, {
     method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
     headers: { Authorization: key, 'Content-Type': 'application/json' },
     signal: signal && AbortSignal.any ? AbortSignal.any([signal, timeout]) : timeout,

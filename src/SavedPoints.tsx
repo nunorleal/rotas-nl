@@ -1,13 +1,13 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowLeft, CarFront, ChevronRight, Clock3, Euro, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, Footprints, Gauge, Heart, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Clock3, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, Heart, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2 } from 'lucide-react'
 import { pointUrl, wazeUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { coordinates, createEntity, duration, formatDate, km, newPoint, newRoute, normalize, savedPointNotesLimit, visitColors,
-  withOpenRoute, type OpenRouteEstimate, type PointFolder, type Route, type SavedPoint } from './model.ts'
+  withOpenRoute, type NavigationPreferences, type OpenRouteEstimate, type PointFolder, type Route, type SavedPoint } from './model.ts'
 import { calculateOpenRoute, openRouteKey, roadCostMatrix } from './openrouteservice.ts'
 import { shortestPointPath } from './pointPath.ts'
 import { importSavedPoints } from './transfer.ts'
-import { ActionMenu, ArchiveAction, ArchiveToggle, Empty, Field, Modal, NavigationLogo, PageTitle, RouteOption } from './ui.tsx'
+import { ActionMenu, ArchiveAction, ArchiveToggle, Empty, Field, Modal, NavigationLogo, PageTitle, RoutePreferences } from './ui.tsx'
 
 type PointDraft = Pick<SavedPoint, 'name' | 'coords' | 'notes'>
 const noRoutes: Route[] = []
@@ -15,7 +15,7 @@ const noPoints: SavedPoint[] = []
 const coordinateText = ({ coords }: PointDraft) => `${coords.lat}, ${coords.lng}`
 export const savedPointName = (point: PointDraft) => point.name || coordinateText(point)
 
-function routeFromPoints(points: SavedPoint[], preferences: Pick<Route, 'mode' | 'tolls' | 'roadPreference'>): Route {
+function routeFromPoints(points: SavedPoint[], preferences: NavigationPreferences): Route {
   const [origin, ...stops] = points.map(point => newPoint(savedPointName(point), point.coords))
   const destination = stops.pop()!
   return { ...newRoute(), name: `${origin.label} – ${destination.label}`.slice(0, 180),
@@ -315,9 +315,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
   const [selection, setSelection] = useState<string[]>([])
   const [startId, setStartId] = useState('')
   const [endId, setEndId] = useState('')
-  const [avoidTolls, setAvoidTolls] = useState(false)
-  const [mode, setMode] = useState<'driving' | 'walking'>('driving')
-  const [efficient, setEfficient] = useState(false)
+  const [preferences, setPreferences] = useState<NavigationPreferences>({ mode: 'driving', tolls: false, highways: false, ferries: false })
   const [search, setSearch] = useState('')
   const [fileBusy, setFileBusy] = useState(false)
   const [error, setError] = useState('')
@@ -395,11 +393,11 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
   const start = requestedStart >= 0 && requestedStart !== end ? requestedStart : end === 0 ? 1 : 0
   const path = useMemo(() => shortestPointPath(selected, undefined, { start, end }), [selected, start, end])
   const selectionKey = JSON.stringify(selected.map(({ id, coords }) => [id, coords.lat, coords.lng]))
+  const { mode, roadPreference, tolls, highways, ferries } = preferences
   const walking = mode === 'walking'
-  const tolls = !walking && avoidTolls
-  const preferences = { mode, tolls, roadPreference: efficient ? 'shortest' as const : undefined }
-  const matrixKey = JSON.stringify([selectionKey, mode, efficient])
-  const pathKey = JSON.stringify([matrixKey, start, end, tolls])
+  const motorized = mode === 'driving' || mode === 'two-wheeler'
+  const matrixKey = JSON.stringify([selectionKey, mode, roadPreference])
+  const pathKey = JSON.stringify([matrixKey, start, end, tolls, highways, ferries])
   const roadKey = openRouteKey()
   const canCalculateRoad = !!roadKey && online && selected.length >= 2 && selected.length <= 50
   const road = roadPreview?.key === pathKey ? roadPreview : undefined
@@ -433,7 +431,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
         const cached = roadMatrix.current
         if (cached?.key === matrixKey) costs = cached.costs
         else {
-          costs = await roadCostMatrix(selected.map(point => point.coords), key, mode, efficient ? 'distance' : 'duration', signal)
+          costs = await roadCostMatrix(selected.map(point => point.coords), key, mode, roadPreference ? 'distance' : 'duration', signal)
           if (signal.aborted) return
           roadMatrix.current = { key: matrixKey, costs }
         }
@@ -444,8 +442,8 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
       const estimate = await calculateOpenRoute(route, key, route.roadPreference ?? 'recommended')
       if (!signal.aborted) setRoadPreview({
         key: requestKey, status: 'ready', order: optimized.points.map(point => point.id), estimate,
-        // Matrix distances follow the default routing profile and cannot avoid tolls.
-        exact: optimized.exact && (!(tolls || efficient) || optimized.points.length === 2),
+        // The matrix follows the default routing profile without route restrictions.
+        exact: optimized.exact && (optimized.points.length === 2 || !(roadPreference || ferries || (motorized && (tolls || highways)))),
       })
     } catch (reason) {
       if (!signal.aborted) setRoadPreview({ key: requestKey, status: 'error',
@@ -547,20 +545,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
             {selected.map(point => <option key={point.id} value={point.id}>{savedPointName(point)}</option>)}
           </select>
         </Field>
-        <div className="point-route-options">
-          <div className="actions" role="group" aria-label="Transporte">
-            <RouteOption label="Carro" icon={CarFront} inactiveLabel="A pé" inactiveIcon={Footprints}
-              active={!walking} onClick={() => setMode(walking ? 'driving' : 'walking')} />
-          </div>
-          <div className="actions" role="group" aria-label="Critério do percurso">
-            <RouteOption label="Mais rápido" icon={Gauge} inactiveLabel="Eficiente (menos km)" inactiveIcon={RouteIcon}
-              active={!efficient} onClick={() => setEfficient(current => !current)} />
-          </div>
-          {!walking && <div className="actions" role="group" aria-label="Portagens">
-            <RouteOption label="Com portagens" icon={Euro} inactiveLabel="Sem portagens"
-              active={!tolls} onClick={() => setAvoidTolls(current => !current)} />
-          </div>}
-        </div>
+        <RoutePreferences value={preferences} onChange={change => setPreferences(current => ({ ...current, ...change }))} />
       </section>}
       {selected.length >= 2 && <div className="point-route-summary" role="status" aria-atomic="true">
         {roadPending ? <span>A calcular o percurso…</span> : calculatedRoad && <>
