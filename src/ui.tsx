@@ -1,5 +1,5 @@
 import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, Bike, CarFront, Compass, Ellipsis, BriefcaseBusiness, Footprints, MapPin, Flag, Palmtree, X, ImagePlus, Plus, MapPinned, Mountain } from 'lucide-react'
+import { Archive, ArchiveRestore, Bike, CarFront, Compass, Ellipsis, BriefcaseBusiness, Footprints, MapPin, Flag, Palmtree, X, ImagePlus, Plus, MapPinned, Mountain, type LucideIcon } from 'lucide-react'
 import { statuses, type Category, type CategoryIcon, type Status } from './model.ts'
 import { readPhoto } from './transfer.ts'
 import { version } from '../package.json'
@@ -8,6 +8,13 @@ import wazeLogo from './assets/waze.webp'
 
 export function NavigationLogo({ service }: { service: 'google-maps' | 'waze' }) {
   return <img className="navigation-logo" src={service === 'google-maps' ? googleMapsLogo : wazeLogo} width={24} height={24} alt="" />
+}
+
+export function RouteOption({ label, icon: Icon, active, onClick, disabled }: {
+  label: string; icon: LucideIcon; active: boolean; onClick?: () => void; disabled?: boolean
+}) {
+  return <button type="button" className="button secondary route-option" title={label} aria-label={label}
+    aria-pressed={active} onClick={onClick} disabled={disabled}><Icon size={20} aria-hidden="true" /></button>
 }
 
 export const categoryGlyphs = {

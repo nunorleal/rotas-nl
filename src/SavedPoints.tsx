@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowLeft, Ban, CarFront, ChevronRight, Clock3, Coins, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, Footprints, Gauge, Heart, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, Ban, CarFront, ChevronRight, Clock3, Coins, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, Footprints, Gauge, Heart, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2 } from 'lucide-react'
 import { pointUrl, wazeUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { coordinates, createEntity, duration, formatDate, km, newPoint, newRoute, normalize, savedPointNotesLimit, visitColors,
@@ -7,20 +7,13 @@ import { coordinates, createEntity, duration, formatDate, km, newPoint, newRoute
 import { calculateOpenRoute, openRouteKey, roadCostMatrix } from './openrouteservice.ts'
 import { shortestPointPath } from './pointPath.ts'
 import { importSavedPoints } from './transfer.ts'
-import { ActionMenu, ArchiveAction, ArchiveToggle, Empty, Field, Modal, NavigationLogo, PageTitle } from './ui.tsx'
+import { ActionMenu, ArchiveAction, ArchiveToggle, Empty, Field, Modal, NavigationLogo, PageTitle, RouteOption } from './ui.tsx'
 
 type PointDraft = Pick<SavedPoint, 'name' | 'coords' | 'notes'>
 const noRoutes: Route[] = []
 const noPoints: SavedPoint[] = []
 const coordinateText = ({ coords }: PointDraft) => `${coords.lat}, ${coords.lng}`
 export const savedPointName = (point: PointDraft) => point.name || coordinateText(point)
-
-function PointRouteOption({ label, icon: Icon, active, onClick }: {
-  label: string; icon: LucideIcon; active: boolean; onClick: () => void
-}) {
-  return <button type="button" className="button secondary point-route-option" title={label} aria-label={label}
-    aria-pressed={active} onClick={onClick}><Icon size={20} aria-hidden="true" /></button>
-}
 
 function routeFromPoints(points: SavedPoint[], preferences: Pick<Route, 'mode' | 'tolls' | 'roadPreference'>): Route {
   const [origin, ...stops] = points.map(point => newPoint(savedPointName(point), point.coords))
@@ -556,16 +549,16 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
         </Field>
         <div className="point-route-options">
           <div className="actions" role="group" aria-label="Transporte">
-            <PointRouteOption label="Carro" icon={CarFront} active={!walking} onClick={() => setMode('driving')} />
-            <PointRouteOption label="A pé" icon={Footprints} active={walking} onClick={() => setMode('walking')} />
+            <RouteOption label="Carro" icon={CarFront} active={!walking} onClick={() => setMode('driving')} />
+            <RouteOption label="A pé" icon={Footprints} active={walking} onClick={() => setMode('walking')} />
           </div>
           <div className="actions" role="group" aria-label="Critério do percurso">
-            <PointRouteOption label="Mais rápido" icon={Gauge} active={!efficient} onClick={() => setEfficient(false)} />
-            <PointRouteOption label="Eficiente (menos km)" icon={RouteIcon} active={efficient} onClick={() => setEfficient(true)} />
+            <RouteOption label="Mais rápido" icon={Gauge} active={!efficient} onClick={() => setEfficient(false)} />
+            <RouteOption label="Eficiente (menos km)" icon={RouteIcon} active={efficient} onClick={() => setEfficient(true)} />
           </div>
           {!walking && <div className="actions" role="group" aria-label="Portagens">
-            <PointRouteOption label="Com portagens" icon={Coins} active={!tolls} onClick={() => setAvoidTolls(false)} />
-            <PointRouteOption label="Sem portagens" icon={Ban} active={tolls} onClick={() => setAvoidTolls(true)} />
+            <RouteOption label="Com portagens" icon={Coins} active={!tolls} onClick={() => setAvoidTolls(false)} />
+            <RouteOption label="Sem portagens" icon={Ban} active={tolls} onClick={() => setAvoidTolls(true)} />
           </div>}
         </div>
       </section>}

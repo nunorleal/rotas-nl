@@ -1,10 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { CalendarDays, CheckCheck, Clock3, Copy, ExternalLink, FileDown, Heart, LayoutGrid, List, LocateFixed, MapPin, MapPinned, Pencil, Route as RouteIcon, Search, Share2, Sparkles, Trash2 } from 'lucide-react'
+import { Bike, BusFront, CalendarDays, CarFront, CheckCheck, Clock3, Coins, Copy, ExternalLink, FileDown, Footprints, Gauge, Heart, LayoutGrid, List, LocateFixed, MapPin, MapPinned, Milestone, Motorbike, Pencil, Route as RouteIcon, Search, Share2, Ship, Sparkles, Trash2 } from 'lucide-react'
 import { browserKey, compute, geocodeAddress, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { pointUrl, wazeUrl } from './links.ts'
 import { currentOpenRoute, duration, formatDate, km, modes, normalize, openUrl, pointName, pointValue, statuses, type Category, type Coords, type NavigationPreferences, type Route, type Settings, type Status, type Trip } from './model.ts'
-import { ActionMenu, ArchiveAction, ArchiveToggle, CategoryTag, Cover, Empty, NavigationLogo, PageTitle, StatusPicker } from './ui.tsx'
+import { ActionMenu, ArchiveAction, ArchiveToggle, CategoryTag, Cover, Empty, NavigationLogo, PageTitle, RouteOption, StatusPicker } from './ui.tsx'
+
+const transportOptions = [['driving', CarFront], ['two-wheeler', Motorbike], ['bicycling', Bike], ['walking', Footprints]] as const
 
 export type RouteActions = {
   view: (route: Route) => void
@@ -284,24 +286,24 @@ export function RouteDetail({ route, category, trip, actions, token, mapsEnabled
         <h2>Preferências de navegação</h2>
         <fieldset disabled={!!navigationChange}>
           <div className="actions" role="group" aria-label="Transporte">
-            {(['driving', 'two-wheeler', 'bicycling', 'walking'] as const).map(mode =>
-              <button type="button" className="button secondary small" key={mode} aria-pressed={preferences.mode === mode}
-                onClick={() => { if (mode !== route.mode) void changeNavigation({ mode }) }}>{modes[mode]}</button>)}
-            {route.mode === 'transit' && <button type="button" className="button secondary small" aria-pressed="true" disabled>{modes.transit}</button>}
+            {transportOptions.map(([mode, icon]) =>
+              <RouteOption key={mode} label={modes[mode]} icon={icon} active={preferences.mode === mode}
+                onClick={() => { if (mode !== route.mode) void changeNavigation({ mode }) }} />)}
+            {route.mode === 'transit' && <RouteOption label={modes.transit} icon={BusFront} active disabled />}
           </div>
           <div className="actions" role="group" aria-label="Critério do percurso">
-            <button type="button" className="button secondary small" aria-pressed={!preferences.roadPreference} disabled={preferences.mode === 'transit'}
-              onClick={() => { if (route.roadPreference) void changeNavigation({ roadPreference: undefined }) }}>Recomendado</button>
-            <button type="button" className="button secondary small" aria-pressed={preferences.roadPreference === 'shortest'} disabled={preferences.mode === 'transit'}
-              onClick={() => { if (!route.roadPreference) void changeNavigation({ roadPreference: 'shortest' }) }}>Mais curto</button>
+            <RouteOption label="Recomendado" icon={Gauge} active={!preferences.roadPreference} disabled={preferences.mode === 'transit'}
+              onClick={() => { if (route.roadPreference) void changeNavigation({ roadPreference: undefined }) }} />
+            <RouteOption label="Mais curto" icon={RouteIcon} active={preferences.roadPreference === 'shortest'} disabled={preferences.mode === 'transit'}
+              onClick={() => { if (!route.roadPreference) void changeNavigation({ roadPreference: 'shortest' }) }} />
           </div>
           <div className="actions" role="group" aria-label="Vias a evitar">
-            <button type="button" className="button secondary small" aria-pressed={motorized && preferences.tolls} disabled={!motorized}
-              onClick={() => void changeNavigation({ tolls: !route.tolls })}>Evitar portagens</button>
-            <button type="button" className="button secondary small" aria-pressed={motorized && preferences.highways} disabled={!motorized}
-              onClick={() => void changeNavigation({ highways: !route.highways })}>Evitar autoestradas</button>
-            <button type="button" className="button secondary small" aria-pressed={preferences.mode !== 'transit' && preferences.ferries} disabled={preferences.mode === 'transit'}
-              onClick={() => void changeNavigation({ ferries: !route.ferries })}>Evitar ferries</button>
+            <RouteOption label="Evitar portagens" icon={Coins} active={motorized && preferences.tolls} disabled={!motorized}
+              onClick={() => void changeNavigation({ tolls: !route.tolls })} />
+            <RouteOption label="Evitar autoestradas" icon={Milestone} active={motorized && preferences.highways} disabled={!motorized}
+              onClick={() => void changeNavigation({ highways: !route.highways })} />
+            <RouteOption label="Evitar ferries" icon={Ship} active={preferences.mode !== 'transit' && preferences.ferries} disabled={preferences.mode === 'transit'}
+              onClick={() => void changeNavigation({ ferries: !route.ferries })} />
           </div>
         </fieldset>
         <div role="status">{navigationChange && 'A recalcular o percurso…'}</div>
