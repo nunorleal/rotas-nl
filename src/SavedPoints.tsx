@@ -510,14 +510,15 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
       </div>
     </section> : orderedFolders.length > 0 && <section className="point-folder-view" aria-labelledby="point-folders-title">
       <h2 id="point-folders-title" ref={folderHeading} tabIndex={-1}>Pastas</h2>
-      <ul className="point-folder-grid">{orderedFolders.map(folder => {
+      <ul className="panel point-folder-list">{orderedFolders.map(folder => {
         const count = foldersWithPoints.get(folder.id)?.length ?? 0
         return <li key={folder.id}>
-          <button type="button" className="panel point-folder-card" aria-label={`Abrir pasta ${folder.name}`}
+          <button type="button" className="point-folder-row" aria-label={`Abrir pasta ${folder.name}`}
             onClick={() => browseFolder(folder.id)}>
-            <Folder size={22} aria-hidden="true" />
-            <span><strong>{folder.name}</strong><small>{count} {count === 1 ? 'ponto' : 'pontos'}</small></span>
-            <ChevronRight size={17} aria-hidden="true" />
+            <Folder size={17} aria-hidden="true" />
+            <strong>{folder.name}</strong>
+            <small>{count} {count === 1 ? 'ponto' : 'pontos'}</small>
+            <ChevronRight size={14} aria-hidden="true" />
           </button>
         </li>
       })}</ul>
