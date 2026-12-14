@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowLeft, Ban, CarFront, ChevronRight, Clock3, Coins, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, Footprints, Gauge, Heart, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2 } from 'lucide-react'
+import { ArrowLeft, CarFront, ChevronRight, Clock3, Euro, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, Footprints, Gauge, Heart, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2 } from 'lucide-react'
 import { pointUrl, wazeUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { coordinates, createEntity, duration, formatDate, km, newPoint, newRoute, normalize, savedPointNotesLimit, visitColors,
@@ -557,7 +557,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
               active={!efficient} onClick={() => setEfficient(current => !current)} />
           </div>
           {!walking && <div className="actions" role="group" aria-label="Portagens">
-            <RouteOption label="Com portagens" icon={Coins} inactiveLabel="Sem portagens" inactiveIcon={Ban}
+            <RouteOption label="Com portagens" icon={Euro} inactiveLabel="Sem portagens"
               active={!tolls} onClick={() => setAvoidTolls(current => !current)} />
           </div>}
         </div>

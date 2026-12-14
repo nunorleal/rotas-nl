@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { Ban, Bike, BusFront, CalendarDays, CarFront, CheckCheck, Clock3, Coins, Copy, ExternalLink, FileDown, Footprints, Gauge, Heart, LayoutGrid, List, LocateFixed, MapPin, MapPinned, Milestone, Motorbike, Pencil, Route as RouteIcon, Search, Share2, Ship, Sparkles, Trash2 } from 'lucide-react'
+import { Bike, BusFront, CalendarDays, CarFront, CheckCheck, Clock3, Copy, Euro, ExternalLink, FileDown, Footprints, Gauge, Heart, LayoutGrid, List, LocateFixed, MapPin, MapPinned, Milestone, Motorbike, Pencil, Route as RouteIcon, Search, Share2, Ship, Sparkles, Trash2 } from 'lucide-react'
 import { browserKey, compute, geocodeAddress, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { pointUrl, wazeUrl } from './links.ts'
@@ -291,21 +291,23 @@ export function RouteDetail({ route, category, trip, actions, token, mapsEnabled
                 onClick={() => { if (mode !== route.mode) void changeNavigation({ mode }) }} />)}
             {route.mode === 'transit' && <RouteOption label={modes.transit} icon={BusFront} active disabled />}
           </div>
-          <div className="actions" role="group" aria-label="Critério do percurso">
-            <RouteOption label="Recomendado" icon={Gauge} inactiveLabel="Mais curto" inactiveIcon={RouteIcon}
-              active={!preferences.roadPreference} disabled={preferences.mode === 'transit'}
-              onClick={() => void changeNavigation({ roadPreference: route.roadPreference ? undefined : 'shortest' })} />
-          </div>
-          <div className="actions" role="group" aria-label="Vias permitidas">
-            <RouteOption label="Com portagens" icon={Coins} inactiveLabel="Sem portagens" inactiveIcon={Ban}
-              active={motorized && !preferences.tolls} disabled={!motorized}
-              onClick={() => void changeNavigation({ tolls: !route.tolls })} />
-            <RouteOption label="Com autoestradas" icon={Milestone} inactiveLabel="Sem autoestradas"
-              active={motorized && !preferences.highways} disabled={!motorized}
-              onClick={() => void changeNavigation({ highways: !route.highways })} />
-            <RouteOption label="Com ferries" icon={Ship} inactiveLabel="Sem ferries"
-              active={preferences.mode !== 'transit' && !preferences.ferries} disabled={preferences.mode === 'transit'}
-              onClick={() => void changeNavigation({ ferries: !route.ferries })} />
+          <div className="actions">
+            <div className="actions" role="group" aria-label="Critério do percurso">
+              <RouteOption label="Recomendado" icon={Gauge} inactiveLabel="Mais curto" inactiveIcon={RouteIcon}
+                active={!preferences.roadPreference} disabled={preferences.mode === 'transit'}
+                onClick={() => void changeNavigation({ roadPreference: route.roadPreference ? undefined : 'shortest' })} />
+            </div>
+            <div className="actions" role="group" aria-label="Vias permitidas">
+              <RouteOption label="Com portagens" icon={Euro} inactiveLabel="Sem portagens"
+                active={motorized && !preferences.tolls} disabled={!motorized}
+                onClick={() => void changeNavigation({ tolls: !route.tolls })} />
+              <RouteOption label="Com autoestradas" icon={Milestone} inactiveLabel="Sem autoestradas"
+                active={motorized && !preferences.highways} disabled={!motorized}
+                onClick={() => void changeNavigation({ highways: !route.highways })} />
+              <RouteOption label="Com ferries" icon={Ship} inactiveLabel="Sem ferries"
+                active={preferences.mode !== 'transit' && !preferences.ferries} disabled={preferences.mode === 'transit'}
+                onClick={() => void changeNavigation({ ferries: !route.ferries })} />
+            </div>
           </div>
         </fieldset>
         <div role="status">{navigationChange && 'A recalcular o percurso…'}</div>

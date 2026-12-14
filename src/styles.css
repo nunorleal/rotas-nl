@@ -227,7 +227,7 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .details-panel > .status-picker { justify-self: start; }
 .details-panel .route-tags { margin-top: 0; }
 .details-panel section p { white-space: pre-wrap; color: var(--secondary); margin-top: 5px; overflow-wrap: anywhere; }
-.navigation-preferences fieldset { display: grid; gap: 8px; padding: 0; border: 0; margin: 8px 0 0; min-width: 0; }
+.navigation-preferences fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 44px; padding: 0; border: 0; margin: 8px 0 0; min-width: 0; }
 .navigation-preferences [role="status"]:not(:empty) { color: var(--secondary); margin-top: 6px; }
 .button.route-option { width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; }
 .button.route-option[aria-pressed="true"] {
