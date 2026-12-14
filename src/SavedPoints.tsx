@@ -495,34 +495,6 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
       </>}
     </>} />
     {error && <p className="error" role="alert">{error}</p>}
-    {currentFolder ? <section className="point-folder-view" aria-label="Pasta aberta">
-      <button type="button" className="button secondary small" onClick={() => browseFolder('')}>
-        <ArrowLeft size={16} /> Voltar às pastas
-      </button>
-      <div className="section-line">
-        <h2 className="point-folder-heading" ref={folderHeading} tabIndex={-1}>
-          <FolderOpen size={22} aria-hidden="true" />{currentFolder.name}
-        </h2>
-        <ActionMenu label={`Opções da pasta ${currentFolder.name}`}>
-          <button type="button" onClick={() => setFolderDialog({ kind: 'folder', folder: currentFolder })}><Pencil size={16} /> Renomear pasta</button>
-          <button type="button" className="danger-text" onClick={() => removeFolder(currentFolder)}><Trash2 size={16} /> Eliminar pasta</button>
-        </ActionMenu>
-      </div>
-    </section> : orderedFolders.length > 0 && <section className="point-folder-view" aria-labelledby="point-folders-title">
-      <h2 id="point-folders-title" ref={folderHeading} tabIndex={-1}>Pastas</h2>
-      <ul className="panel point-folder-list">{orderedFolders.map(folder => {
-        const count = foldersWithPoints.get(folder.id)?.length ?? 0
-        return <li key={folder.id}>
-          <button type="button" className="point-folder-row" aria-label={`Abrir pasta ${folder.name}`}
-            onClick={() => browseFolder(folder.id)}>
-            <Folder size={17} aria-hidden="true" />
-            <strong>{folder.name}</strong>
-            <small>{count} {count === 1 ? 'ponto' : 'pontos'}</small>
-            <ChevronRight size={14} aria-hidden="true" />
-          </button>
-        </li>
-      })}</ul>
-    </section>}
     {canSearch && <>
       {selected.length >= 2 && <section className="point-route-endpoints panel" aria-label="Percurso">
         <h2>Percurso</h2>
@@ -596,6 +568,34 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
       </div>
       {road?.status === 'error' && <p role="alert" className="error">{road.message}</p>}
     </>}
+    {currentFolder ? <section className="point-folder-view" aria-label="Pasta aberta">
+      <button type="button" className="button secondary small" onClick={() => browseFolder('')}>
+        <ArrowLeft size={16} /> Voltar às pastas
+      </button>
+      <div className="section-line">
+        <h2 className="point-folder-heading" ref={folderHeading} tabIndex={-1}>
+          <FolderOpen size={22} aria-hidden="true" />{currentFolder.name}
+        </h2>
+        <ActionMenu label={`Opções da pasta ${currentFolder.name}`}>
+          <button type="button" onClick={() => setFolderDialog({ kind: 'folder', folder: currentFolder })}><Pencil size={16} /> Renomear pasta</button>
+          <button type="button" className="danger-text" onClick={() => removeFolder(currentFolder)}><Trash2 size={16} /> Eliminar pasta</button>
+        </ActionMenu>
+      </div>
+    </section> : orderedFolders.length > 0 && <section className="point-folder-view" aria-labelledby="point-folders-title">
+      <h2 id="point-folders-title" ref={folderHeading} tabIndex={-1}>Pastas</h2>
+      <ul className="panel point-folder-list">{orderedFolders.map(folder => {
+        const count = foldersWithPoints.get(folder.id)?.length ?? 0
+        return <li key={folder.id}>
+          <button type="button" className="point-folder-row" aria-label={`Abrir pasta ${folder.name}`}
+            onClick={() => browseFolder(folder.id)}>
+            <Folder size={17} aria-hidden="true" />
+            <strong>{folder.name}</strong>
+            <small>{count} {count === 1 ? 'ponto' : 'pontos'}</small>
+            <ChevronRight size={14} aria-hidden="true" />
+          </button>
+        </li>
+      })}</ul>
+    </section>}
     {shown.length ? <ul className="saved-point-list">{shown.map(point => {
       const label = savedPointName(point)
       const order = orderById.get(point.id)
