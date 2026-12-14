@@ -42,6 +42,7 @@ export type Route = Entity & {
   favorite: boolean
   status: Status
   mode: Mode
+  roadPreference?: 'shortest'
   tolls: boolean
   highways: boolean
   ferries: boolean
@@ -52,6 +53,7 @@ export type Trip = Entity & {
   name: string; description: string; destination: string; start: string; end: string
   cover: string; notes: string; status: Status
 }
+export type NavigationPreferences = Pick<Route, 'mode' | 'roadPreference' | 'tolls' | 'highways' | 'ferries'>
 export type Category = Entity & { name: string; color: string; icon: CategoryIcon }
 export const visitColors = {
   Laranja: '#b9520b', Azul: '#2563a8', Verde: '#237047', Roxo: '#7846a6', Vermelho: '#bb3445', Cinzento: '#515e6b',
@@ -119,7 +121,7 @@ export function pointName(point: Point) {
 }
 export function openRouteFingerprint(route: Route) {
   return JSON.stringify([[route.origin, ...route.waypoints, route.destination].map(({ coords }) => coords ? [coords.lat, coords.lng] : null),
-    route.mode, route.tolls, route.highways, route.ferries])
+    route.mode, route.tolls, route.highways, route.ferries, ...(route.roadPreference ? [route.roadPreference] : [])])
 }
 export function currentOpenRoute(route: Route) {
   return route.openRoute?.fingerprint === openRouteFingerprint(route) ? route.openRoute : undefined
@@ -139,18 +141,18 @@ export function clearStaleOpenRoute(route: Route): Route {
     duration: route.duration === estimate.duration ? undefined : route.duration,
   }
 }
-export function withOpenRoute(route: Route, estimate: OpenRouteEstimate): Route {
+export function withOpenRoute(route: Route, estimate: OpenRouteEstimate, { replaceMetrics = false } = {}): Route {
   if (openRouteFingerprint(route) !== estimate.fingerprint) return route
   const valid = clearStaleOpenRoute(route)
   const useLeg = (point: Point, index: number): Point => ({
     ...point,
-    km: point.km ?? estimate.legs[index].distance,
-    min: point.min ?? estimate.legs[index].duration,
+    km: replaceMetrics ? estimate.legs[index].distance : point.km ?? estimate.legs[index].distance,
+    min: replaceMetrics ? estimate.legs[index].duration : point.min ?? estimate.legs[index].duration,
   })
   return {
     ...valid, openRoute: estimate,
-    distance: valid.distance ?? estimate.distance,
-    duration: valid.duration ?? estimate.duration,
+    distance: replaceMetrics ? estimate.distance : valid.distance ?? estimate.distance,
+    duration: replaceMetrics ? estimate.duration : valid.duration ?? estimate.duration,
     origin: useLeg(valid.origin, 0),
     waypoints: valid.waypoints.map((point, index) => useLeg(point, index + 1)),
   }

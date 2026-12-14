@@ -1,10 +1,10 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowLeft, ChevronRight, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, Heart, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2 } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Clock3, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, Heart, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2 } from 'lucide-react'
 import { pointUrl, wazeUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { coordinates, createEntity, duration, formatDate, km, newPoint, newRoute, normalize, savedPointNotesLimit, visitColors,
   withOpenRoute, type OpenRouteEstimate, type PointFolder, type Route, type SavedPoint } from './model.ts'
-import { calculateOpenRoute, openRouteKey, roadDistanceMatrix } from './openrouteservice.ts'
+import { calculateOpenRoute, openRouteKey, roadCostMatrix } from './openrouteservice.ts'
 import { shortestPointPath } from './pointPath.ts'
 import { importSavedPoints } from './transfer.ts'
 import { ActionMenu, ArchiveAction, ArchiveToggle, Empty, Field, Modal, NavigationLogo, PageTitle } from './ui.tsx'
@@ -15,10 +15,11 @@ const noPoints: SavedPoint[] = []
 const coordinateText = ({ coords }: PointDraft) => `${coords.lat}, ${coords.lng}`
 export const savedPointName = (point: PointDraft) => point.name || coordinateText(point)
 
-function routeFromPoints(points: SavedPoint[]): Route {
+function routeFromPoints(points: SavedPoint[], preferences: Pick<Route, 'mode' | 'tolls' | 'roadPreference'>): Route {
   const [origin, ...stops] = points.map(point => newPoint(savedPointName(point), point.coords))
   const destination = stops.pop()!
-  return { ...newRoute(), name: `${origin.label} – ${destination.label}`.slice(0, 180), origin, destination, waypoints: stops }
+  return { ...newRoute(), name: `${origin.label} – ${destination.label}`.slice(0, 180),
+    origin, destination, waypoints: stops, ...preferences }
 }
 
 type RoadPreview = { key: string } & (
@@ -45,12 +46,42 @@ export function PointNotesTag({ notes }: { notes?: string }) {
 function SwipePointRow({ label, open, onOpen, onClose, remove, children }: {
   label: string; open: boolean; onOpen: () => void; onClose: () => void; remove: () => void; children: ReactNode
 }) {
+  const row = useRef<HTMLLIElement>(null)
   const gesture = useRef<{ id: number; x: number; y: number }>(undefined)
   const suppressClick = useRef(false)
-  return <li className="point-swipe-row" data-revealed={open}
+  const wheelGesture = useRef({ last: -Infinity, distance: 0, handled: false })
+  const swipeDistance = 36
+  const handleWheel = useEffectEvent((event: WheelEvent) => {
+    if (event.ctrlKey || event.deltaX === 0 || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return
+    const now = event.timeStamp
+    const previous = wheelGesture.current
+    const distance = event.deltaX * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? swipeDistance : 1)
+    const interrupted = now - previous.last > 160 || Math.sign(distance) !== Math.sign(previous.distance)
+    const swipe = interrupted ? { last: now, distance: 0, handled: false } : previous
+    wheelGesture.current = swipe
+    swipe.last = now
+    if (!swipe.handled && (distance > 0) === open) return
+    event.preventDefault()
+    if (swipe.handled) return
+    swipe.distance += distance
+    if (Math.abs(swipe.distance) < swipeDistance) return
+    swipe.handled = true
+    if (distance > 0) onOpen()
+    else onClose()
+  })
+  useEffect(() => {
+    const element = row.current
+    if (!element) return
+    const wheel = (event: WheelEvent) => handleWheel(event)
+    element.addEventListener('wheel', wheel, { passive: false })
+    return () => element.removeEventListener('wheel', wheel)
+  }, [])
+  return <li ref={row} className="point-swipe-row" data-revealed={open}
     onPointerDown={event => {
       suppressClick.current = false
-      if (event.pointerType === 'touch' && event.isPrimary && !(event.target as Element).closest('.point-swipe-delete')) {
+      const target = event.target as Element
+      if (event.isPrimary && event.button === 0 && !target.closest('.point-swipe-delete') &&
+        (event.pointerType !== 'mouse' || !target.closest('a, button, input, label'))) {
         gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
       }
     }}
@@ -59,14 +90,19 @@ function SwipePointRow({ label, open, onOpen, onClose, remove, children }: {
       if (start?.id !== event.pointerId) return
       const dx = Math.abs(event.clientX - start.x), dy = Math.abs(event.clientY - start.y)
       if (dy > 12 && dy > dx) gesture.current = undefined
+      else if (event.pointerType === 'mouse' && dx > 12 && dx > dy * 1.4) {
+        event.preventDefault()
+        event.currentTarget.setPointerCapture(event.pointerId)
+      }
     }}
+    onPointerLeave={event => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) gesture.current = undefined }}
     onPointerCancel={() => { gesture.current = undefined }}
     onPointerUp={event => {
       const start = gesture.current
       gesture.current = undefined
       if (start?.id !== event.pointerId) return
       const dx = event.clientX - start.x, dy = Math.abs(event.clientY - start.y)
-      if (Math.abs(dx) < 48 || Math.abs(dx) < dy * 1.4) return
+      if (Math.abs(dx) < swipeDistance || Math.abs(dx) < dy * 1.4) return
       suppressClick.current = true
       if (dx < 0) onOpen()
       else onClose()
@@ -279,6 +315,9 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
   const [selection, setSelection] = useState<string[]>([])
   const [startId, setStartId] = useState('')
   const [endId, setEndId] = useState('')
+  const [avoidTolls, setAvoidTolls] = useState(false)
+  const [mode, setMode] = useState<'driving' | 'walking'>('driving')
+  const [efficient, setEfficient] = useState(false)
   const [search, setSearch] = useState('')
   const [fileBusy, setFileBusy] = useState(false)
   const [error, setError] = useState('')
@@ -289,7 +328,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
   const [sort, setSort] = useState('name')
   const [roadPreview, setRoadPreview] = useState<RoadPreview>()
   const [roadRetry, setRoadRetry] = useState(0)
-  const roadMatrix = useRef<{ key: string; distances: number[][] }>(undefined)
+  const roadMatrix = useRef<{ key: string; costs: number[][] }>(undefined)
   const [online, setOnline] = useState(navigator.onLine)
   const orderedFolders = [...folders].sort((a, b) => a.name.localeCompare(b.name, 'pt'))
   const foldersById = useMemo(() => new Map(folders.map(folder => [folder.id, folder])), [folders])
@@ -356,7 +395,11 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
   const start = requestedStart >= 0 && requestedStart !== end ? requestedStart : end === 0 ? 1 : 0
   const path = useMemo(() => shortestPointPath(selected, undefined, { start, end }), [selected, start, end])
   const selectionKey = JSON.stringify(selected.map(({ id, coords }) => [id, coords.lat, coords.lng]))
-  const pathKey = JSON.stringify([selectionKey, start, end])
+  const walking = mode === 'walking'
+  const tolls = !walking && avoidTolls
+  const preferences = { mode, tolls, roadPreference: efficient ? 'shortest' as const : undefined }
+  const matrixKey = JSON.stringify([selectionKey, mode, efficient])
+  const pathKey = JSON.stringify([matrixKey, start, end, tolls])
   const roadKey = openRouteKey()
   const canCalculateRoad = !!roadKey && online && selected.length >= 2 && selected.length <= 50
   const road = roadPreview?.key === pathKey ? roadPreview : undefined
@@ -369,11 +412,11 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
   }, [calculatedRoad, path, selected])
   const pathPreview = useMemo(() => calculatedRoad ? {
     coords: calculatedRoad.estimate.path, road: true,
-    summary: `${km(calculatedRoad.estimate.distance)} por estrada · ${duration(calculatedRoad.estimate.duration)}${calculatedRoad.exact ? '' : ' · Ordem aproximada'}`,
+    summary: `${km(calculatedRoad.estimate.distance)} ${walking ? 'a pé' : 'por estrada'} · ${duration(calculatedRoad.estimate.duration)}${calculatedRoad.exact ? '' : ' · Ordem aproximada'}`,
   } : path && {
     coords: path.points.map(point => point.coords),
     summary: `${path.exact ? 'Percurso mais curto' : 'Percurso aproximado'} · ${km(path.distance)} em linha reta`,
-  }, [calculatedRoad, path])
+  }, [calculatedRoad, path, walking])
   const orderById = new Map((orderedPoints ?? selected).map((point, index) => [point.id, index + 1]))
   const markers = useMemo(() => {
     const markerPoints = orderedPoints ?? (selected.length ? selected : matches)
@@ -385,22 +428,24 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
     if (requestKey !== pathKey || key !== roadKey || calculatedRoad) return
     setRoadPreview({ key: requestKey, status: 'loading' })
     try {
-      let distances: number[][] | undefined
+      let costs: number[][] | undefined
       if (selected.length > 2) {
         const cached = roadMatrix.current
-        if (cached?.key === selectionKey) distances = cached.distances
+        if (cached?.key === matrixKey) costs = cached.costs
         else {
-          distances = await roadDistanceMatrix(selected.map(point => point.coords), key, signal)
+          costs = await roadCostMatrix(selected.map(point => point.coords), key, mode, efficient ? 'distance' : 'duration', signal)
           if (signal.aborted) return
-          roadMatrix.current = { key: selectionKey, distances }
+          roadMatrix.current = { key: matrixKey, costs }
         }
       }
-      const optimized = shortestPointPath(selected, distances, { start, end })
-      if (!optimized) throw new Error('Não foi encontrado um percurso por estrada que ligue os pontos selecionados.')
-      const route = routeFromPoints(optimized.points)
-      const estimate = await calculateOpenRoute(route, key, 'shortest')
+      const optimized = shortestPointPath(selected, costs, { start, end })
+      if (!optimized) throw new Error('Não foi encontrado um percurso que ligue os pontos selecionados.')
+      const route = routeFromPoints(optimized.points, preferences)
+      const estimate = await calculateOpenRoute(route, key, route.roadPreference ?? 'recommended')
       if (!signal.aborted) setRoadPreview({
-        key: requestKey, status: 'ready', order: optimized.points.map(point => point.id), estimate, exact: optimized.exact,
+        key: requestKey, status: 'ready', order: optimized.points.map(point => point.id), estimate,
+        // Matrix distances follow the default routing profile and cannot avoid tolls.
+        exact: optimized.exact && (!(tolls || efficient) || optimized.points.length === 2),
       })
     } catch (reason) {
       if (!signal.aborted) setRoadPreview({ key: requestKey, status: 'error',
@@ -502,9 +547,29 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
             {selected.map(point => <option key={point.id} value={point.id}>{savedPointName(point)}</option>)}
           </select>
         </Field>
+        <div className="point-route-options">
+          <div className="actions" role="group" aria-label="Transporte">
+            <button type="button" className="button secondary small" aria-pressed={!walking} onClick={() => setMode('driving')}>Carro</button>
+            <button type="button" className="button secondary small" aria-pressed={walking} onClick={() => setMode('walking')}>A pé</button>
+          </div>
+          <div className="actions" role="group" aria-label="Critério do percurso">
+            <button type="button" className="button secondary small" aria-pressed={!efficient} onClick={() => setEfficient(false)}>Mais rápido</button>
+            <button type="button" className="button secondary small" aria-pressed={efficient} onClick={() => setEfficient(true)}>Eficiente (menos km)</button>
+          </div>
+          {!walking && <div className="actions" role="group" aria-label="Portagens">
+            <button type="button" className="button secondary small" aria-pressed={!tolls} onClick={() => setAvoidTolls(false)}>Com portagens</button>
+            <button type="button" className="button secondary small" aria-pressed={tolls} onClick={() => setAvoidTolls(true)}>Sem portagens</button>
+          </div>}
+        </div>
       </fieldset>}
-      {(points.length > 0 || selected.length > 0) && <div className="saved-points-map">{markers.length ? <MapPanel key={markers.map(marker => marker.id).join(',')}
-        routes={noRoutes} markers={markers} enabled={mapsEnabled} pathPreview={hasSearch && hiddenSelections ? undefined : pathPreview} /> :
+      {selected.length >= 2 && <div className="point-route-summary" role="status" aria-atomic="true">
+        {roadPending ? <span>A calcular o percurso…</span> : calculatedRoad && <>
+          <span><RouteIcon size={17} aria-hidden="true" /> Distância {walking ? 'a pé' : 'por estrada'} <strong>{km(calculatedRoad.estimate.distance)}</strong></span>
+          <span><Clock3 size={17} aria-hidden="true" /> Duração estimada <strong>{duration(calculatedRoad.estimate.duration)}</strong></span>
+        </>}
+      </div>}
+      {(points.length > 0 || selected.length > 0) && <div className="saved-points-map">{markers.length || pathPreview ? <MapPanel key={markers.map(marker => marker.id).join(',')}
+        routes={noRoutes} markers={markers} enabled={mapsEnabled} pathPreview={pathPreview} /> :
         <div className="panel point-map-empty"><Empty icon={<MapPin />} title={matches.length ?
           'Nenhum ponto selecionado corresponde à pesquisa.' : 'Nenhum ponto corresponde à pesquisa.'} /></div>}</div>}
       <div className="saved-points-toolbar">
@@ -526,10 +591,9 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
         </>}
         {!!selected.length && !!folders.length && <button type="button" className="button secondary"
           onClick={() => setFolderDialog({ kind: 'move', points: selected })}><FolderInput size={17} /> Mover para pasta</button>}
-        {roadPending && <span role="status">A calcular por estrada…</span>}
-        {path && !calculatedRoad && selected.length > 50 && <span>Até 50 pontos no cálculo por estrada.</span>}
+        {path && !calculatedRoad && selected.length > 50 && <span>Até 50 pontos por percurso.</span>}
         {path && !calculatedRoad && selected.length <= 50 && !roadKey &&
-          <a className="button secondary" href="#definicoes">Configurar cálculo por estrada</a>}
+          <a className="button secondary" href="#definicoes">Configurar cálculo de percursos</a>}
         {road?.status === 'error' && canCalculateRoad && <button type="button" className="button secondary"
           onClick={() => {
             setRoadPreview({ key: pathKey, status: 'loading' })
@@ -538,7 +602,7 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
         <button type="button" className="button secondary" disabled={!orderedPoints || roadPending}
           onClick={() => {
             if (!orderedPoints) return
-            const route = routeFromPoints(orderedPoints)
+            const route = routeFromPoints(orderedPoints, preferences)
             createRoute(calculatedRoad ? withOpenRoute(route, calculatedRoad.estimate) : route)
           }}>
           <RouteIcon size={17} /> Criar trajeto

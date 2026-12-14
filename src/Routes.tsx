@@ -3,7 +3,7 @@ import { CalendarDays, CheckCheck, Clock3, Copy, ExternalLink, FileDown, Heart, 
 import { browserKey, compute, geocodeAddress, hasServerFunctions, routeKey, type Computed } from './google.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { pointUrl, wazeUrl } from './links.ts'
-import { currentOpenRoute, duration, formatDate, km, modes, normalize, openUrl, pointName, pointValue, statuses, type Category, type Coords, type Route, type Settings, type Status, type Trip } from './model.ts'
+import { currentOpenRoute, duration, formatDate, km, modes, normalize, openUrl, pointName, pointValue, statuses, type Category, type Coords, type NavigationPreferences, type Route, type Settings, type Status, type Trip } from './model.ts'
 import { ActionMenu, ArchiveAction, ArchiveToggle, CategoryTag, Cover, Empty, NavigationLogo, PageTitle, StatusPicker } from './ui.tsx'
 
 export type RouteActions = {
@@ -179,8 +179,9 @@ export function RouteLibrary({ routes, categories, trips, favorites, layout, onL
   </>
 }
 
-export function RouteDetail({ route, category, trip, actions, token, mapsEnabled }: {
+export function RouteDetail({ route, category, trip, actions, token, mapsEnabled, updateNavigation }: {
   route: Route; category?: Category; trip?: Trip; actions: RouteActions; token?: string; mapsEnabled: boolean
+  updateNavigation: (route: Route) => Promise<void>
 }) {
   const [computed, setComputed] = useState<{ key: string; value: Computed }>()
   const [showComputed, setShowComputed] = useState(true)
@@ -189,6 +190,20 @@ export function RouteDetail({ route, category, trip, actions, token, mapsEnabled
   const [located, setLocated] = useState<{ id: string; label: string; coords: Coords }>()
   const [locating, setLocating] = useState('')
   const [locationError, setLocationError] = useState('')
+  const [navigationChange, setNavigationChange] = useState<Partial<NavigationPreferences>>()
+  const [navigationError, setNavigationError] = useState('')
+  const preferences = { ...route, ...navigationChange }
+  const motorized = preferences.mode === 'driving' || preferences.mode === 'two-wheeler'
+  async function changeNavigation(change: Partial<NavigationPreferences>) {
+    setNavigationChange(change)
+    setNavigationError('')
+    try {
+      await updateNavigation({ ...route, ...change })
+      setShowComputed(false)
+    } catch (reason) {
+      setNavigationError(reason instanceof Error ? reason.message : 'Não foi possível recalcular o percurso.')
+    } finally { setNavigationChange(undefined) }
+  }
   const result = computed?.key === routeKey(route) && showComputed && mapsEnabled ? computed.value : undefined
   const routes = useMemo(() => [route], [route])
   const points = [route.origin, ...route.waypoints, route.destination]
@@ -265,10 +280,34 @@ export function RouteDetail({ route, category, trip, actions, token, mapsEnabled
       </div>
       {route.description && <section><h2>Descrição</h2><p>{route.description}</p></section>}
       {route.notes && <section><h2>Notas pessoais</h2><p>{route.notes}</p></section>}
-      <section><h2>Preferências de navegação</h2><p>{[
-        modes[route.mode], route.tolls && 'Evitar portagens', route.highways && 'Evitar autoestradas',
-        route.ferries && 'Evitar ferries', route.scenic && 'Estradas panorâmicas por pontos manuais',
-      ].filter(Boolean).join(' · ')}</p></section>
+      <section className="navigation-preferences">
+        <h2>Preferências de navegação</h2>
+        <fieldset disabled={!!navigationChange}>
+          <div className="actions" role="group" aria-label="Transporte">
+            {(['driving', 'two-wheeler', 'bicycling', 'walking'] as const).map(mode =>
+              <button type="button" className="button secondary small" key={mode} aria-pressed={preferences.mode === mode}
+                onClick={() => { if (mode !== route.mode) void changeNavigation({ mode }) }}>{modes[mode]}</button>)}
+            {route.mode === 'transit' && <button type="button" className="button secondary small" aria-pressed="true" disabled>{modes.transit}</button>}
+          </div>
+          <div className="actions" role="group" aria-label="Critério do percurso">
+            <button type="button" className="button secondary small" aria-pressed={!preferences.roadPreference} disabled={preferences.mode === 'transit'}
+              onClick={() => { if (route.roadPreference) void changeNavigation({ roadPreference: undefined }) }}>Recomendado</button>
+            <button type="button" className="button secondary small" aria-pressed={preferences.roadPreference === 'shortest'} disabled={preferences.mode === 'transit'}
+              onClick={() => { if (!route.roadPreference) void changeNavigation({ roadPreference: 'shortest' }) }}>Mais curto</button>
+          </div>
+          <div className="actions" role="group" aria-label="Vias a evitar">
+            <button type="button" className="button secondary small" aria-pressed={motorized && preferences.tolls} disabled={!motorized}
+              onClick={() => void changeNavigation({ tolls: !route.tolls })}>Evitar portagens</button>
+            <button type="button" className="button secondary small" aria-pressed={motorized && preferences.highways} disabled={!motorized}
+              onClick={() => void changeNavigation({ highways: !route.highways })}>Evitar autoestradas</button>
+            <button type="button" className="button secondary small" aria-pressed={preferences.mode !== 'transit' && preferences.ferries} disabled={preferences.mode === 'transit'}
+              onClick={() => void changeNavigation({ ferries: !route.ferries })}>Evitar ferries</button>
+          </div>
+        </fieldset>
+        <div role="status">{navigationChange && 'A recalcular o percurso…'}</div>
+        {navigationError && <p className="error" role="alert">{navigationError}</p>}
+        {route.scenic && <p>Estradas panorâmicas definidas pelos pontos de passagem.</p>}
+      </section>
       {!openUrl(route) && <p className="form-hint">Guarda um link original ou indica partida e destino com até três pontos de passagem para abrir o percurso no Google Maps.</p>}
     </div>
   </>

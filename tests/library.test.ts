@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { directionsUrl, emailAccessCredentials, googleLink, myMapsExportUrl, parseDirections, wazeUrl } from '../src/links.ts'
-import { clearStaleOpenRoute, createEntity, defaultCategories, duplicateRoute, km, newPoint, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, totals, travelSummary, tripRoutes } from '../src/model.ts'
-import { calculateOpenRoute, roadDistanceMatrix } from '../src/openrouteservice.ts'
+import { clearStaleOpenRoute, createEntity, currentOpenRoute, defaultCategories, duplicateRoute, km, newPoint, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, totals, travelSummary, tripRoutes, withOpenRoute } from '../src/model.ts'
+import { calculateOpenRoute, roadCostMatrix } from '../src/openrouteservice.ts'
 import { shortestPointPath } from '../src/pointPath.ts'
 import { resolveLink } from '../server/resolve.ts'
 import { cloudPayload, cloudTable, deleteItem, entryKey, libraryFrom, receiveCloud, recoverItem, saveChanges, type State, type RecordValue } from '../src/storage.ts'
@@ -160,23 +160,28 @@ test('interpreta apenas um resumo com quilómetros e duração', () => {
   assert.equal(travelSummary('4 h (215 km) ou 5 h (240 km)'), undefined)
   assert.equal(travelSummary('215 km'), undefined)
 })
-test('mantém a partida e encontra a ordem mais curta pela distância em linha reta ou por estrada', async t => {
+test('mantém a partida e otimiza a ordem pela distância em linha reta ou pelo tempo por estrada', async t => {
   const points = [0, 3, -2, 1].map((lng, id) => ({ id, coords: { lat: 0, lng } }))
   assert.deepEqual(shortestPointPath(points)?.points.map(point => point.id), [0, 2, 3, 1])
   const matrix = [[0, 1, 50, null], [40, 0, 2, 20], [30, 50, 0, 3], [40, 50, null, 0]]
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    assert.deepEqual(body.locations, [[0, 0], [3, 0], [-2, 0], [1, 0]])
+    if (url.endsWith('/foot-walking')) {
+      assert.deepEqual(body.metrics, ['distance'])
+      return Response.json({ distances: matrix })
+    }
     assert.equal(url, 'https://api.heigit.org/openrouteservice/v2/matrix/driving-car')
-    assert.deepEqual(JSON.parse(String(init.body)), {
-      locations: [[0, 0], [3, 0], [-2, 0], [1, 0]], metrics: ['distance'], units: 'km',
-    })
-    return Response.json({ distances: matrix })
+    assert.deepEqual(body.metrics, ['duration'])
+    return Response.json({ durations: matrix })
   })
-  const distances = await roadDistanceMatrix(points.map(point => point.coords), 'teste')
-  const path = shortestPointPath(points, distances)
-  assert.equal(distances[0][3], Infinity)
+  const durations = await roadCostMatrix(points.map(point => point.coords), 'teste', 'driving', 'duration')
+  assert.deepEqual(await roadCostMatrix(points.map(point => point.coords), 'teste', 'walking', 'distance'), durations)
+  const path = shortestPointPath(points, durations)
+  assert.equal(durations[0][3], Infinity)
   assert.equal(path?.distance, 6)
   assert.deepEqual(path?.points.map(point => point.id), [0, 1, 2, 3])
-  const fixed = shortestPointPath(points, distances, { start: 3, end: 0 })
+  const fixed = shortestPointPath(points, durations, { start: 3, end: 0 })
   assert.equal(fixed?.distance, 82)
   assert.deepEqual(fixed?.points.map(point => point.id), [3, 1, 2, 0])
   assert.deepEqual(shortestPointPath(points.slice(0, 2), undefined, { start: 1, end: 0 })?.points.map(point => point.id), [1, 0])
@@ -198,9 +203,10 @@ test('calcula distância, duração e traçado por estrada e invalida a estimati
   const request = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     assert.equal(url, 'https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson')
     assert.equal(new Headers(init.headers).get('Authorization'), 'teste')
+    const avoidTolls = request.mock.callCount() === 0
     assert.deepEqual(JSON.parse(String(init.body)), {
-      coordinates: [[-8, 40], [-8, 40.5], [-9, 41]], units: 'm',
-      options: { avoid_features: ['tollways'] },
+      coordinates: [[-8, 40], [-8, 40.5], [-9, 41]], units: 'm', preference: 'recommended',
+      ...(avoidTolls ? { options: { avoid_features: ['tollways'] } } : {}),
     })
     return Response.json({ features: [{
       geometry: { type: 'LineString', coordinates: [[-8, 40], [-8.3, 40.4], [-9, 41]] },
@@ -210,13 +216,22 @@ test('calcula distância, duração e traçado por estrada e invalida a estimati
       },
     }] })
   })
-  const estimate = await calculateOpenRoute(route, 'teste')
+  const [estimate, unrestricted] = await Promise.all([
+    calculateOpenRoute(route, 'teste', 'recommended'),
+    calculateOpenRoute({ ...route, tolls: false }, 'teste', 'recommended'),
+  ])
+  assert.notEqual(estimate.fingerprint, unrestricted.fingerprint)
   assert.equal(estimate.distance, 40)
   assert.equal(estimate.duration, 60)
   assert.deepEqual(estimate.legs, [{ distance: 15, duration: 20 }, { distance: 25, duration: 40 }])
   assert.deepEqual(estimate.path[1], { lng: -8.3, lat: 40.4 })
   const saved = { ...route, openRoute: estimate, distance: 42, duration: 60 }
   assert.equal(clearStaleOpenRoute(saved), saved)
+  const shortest = { ...saved, roadPreference: 'shortest' as const }
+  assert.equal(currentOpenRoute(shortest), undefined)
+  const refreshed = withOpenRoute(saved, estimate, { replaceMetrics: true })
+  assert.equal(refreshed.distance, 40)
+  assert.equal(refreshed.origin.km, 15)
   const changed = clearStaleOpenRoute({ ...saved, tolls: false })
   assert.equal(changed.openRoute, undefined)
   assert.equal(changed.distance, 42)
@@ -224,7 +239,7 @@ test('calcula distância, duração e traçado por estrada e invalida a estimati
   assert.equal(changed.origin.km, 17)
   assert.equal(changed.origin.min, undefined)
   await assert.rejects(calculateOpenRoute({ ...route, destination: newPoint('C') }, 'teste'), /coordenadas/)
-  assert.equal(request.mock.callCount(), 1)
+  assert.equal(request.mock.callCount(), 2)
 })
 test('repete o cálculo de carro quando o ponto do aeroporto fica longe da estrada', async t => {
   const points = parseDirections(new URL('https://www.google.com/maps/dir/Aeroporto+de+Zurique,+Suíça/Feldbergblick+Apartment,+Talweg+1,+79853+Lenzkirch,+Alemanha/@47.6625919,8.0483705,10z/data=!4m16!4m15!1m5!1m1!1s0x479075424052757d:0xc66b77d646887658!2m2!1d8.5508599!2d47.4617142!1m5!1m1!1s0x4790f38d94e1ec9b:0xf91eb330b1572b47!2m2!1d8.2311792!2d47.8734931!2m1!2b1!3e0?entry=ttu'))

@@ -227,6 +227,11 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .details-panel > .status-picker { justify-self: start; }
 .details-panel .route-tags { margin-top: 0; }
 .details-panel section p { white-space: pre-wrap; color: var(--secondary); margin-top: 5px; overflow-wrap: anywhere; }
+.navigation-preferences fieldset { display: grid; gap: 8px; padding: 0; border: 0; margin: 8px 0 0; min-width: 0; }
+.navigation-preferences [role="status"]:not(:empty) { color: var(--secondary); margin-top: 6px; }
+.navigation-preferences .button[aria-pressed="true"], .point-route-options .button[aria-pressed="true"] {
+  background: var(--action); color: #28180d; border-color: transparent;
+}
 .facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(155px,100%),1fr)); gap: 9px; }
 .facts > div { min-height: 74px; display: grid; grid-template-columns: auto 1fr; gap: 3px 6px; align-content: center; padding: 9px; border-radius: 9px; background: transparent; color: var(--secondary); font-size: .84rem; }
 .facts strong { grid-column: 2; color: var(--ink); font: 700 1.18rem/1.14 var(--metric-font); }
@@ -306,6 +311,11 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
   min-width: 0; margin: 0; padding: 8px 12px 12px; }
 .point-route-endpoints legend { padding-inline: 5px; font-size: .89rem; font-weight: 650; }
 .point-route-endpoints select { width: 100%; }
+.point-route-options { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.point-route-summary:not(:empty) { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 8px 12px; color: var(--secondary); }
+.point-route-summary > span { display: inline-flex; align-items: center; gap: 7px; }
+.point-route-summary svg { flex: none; color: var(--accent); }
+.point-route-summary strong { color: var(--ink); white-space: nowrap; }
 .point-map-empty { display: grid; place-items: center; }
 .saved-points-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 16px 0 10px; }
 .point-folder-view { display: grid; gap: 10px; min-width: 0; }

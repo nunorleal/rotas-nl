@@ -42,24 +42,26 @@ export async function identifyLocality(coords: Coords, key: string) {
 const finitePositive = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0
 
-export async function roadDistanceMatrix(points: Coords[], key: string, signal?: AbortSignal): Promise<number[][]> {
+export async function roadCostMatrix(points: Coords[], key: string, mode: 'driving' | 'walking',
+  metric: 'distance' | 'duration', signal?: AbortSignal): Promise<number[][]> {
   const timeout = AbortSignal.timeout(20000)
-  const response = await fetch('https://api.heigit.org/openrouteservice/v2/matrix/driving-car', {
+  const response = await fetch('https://api.heigit.org/openrouteservice/v2/matrix/' + profiles[mode], {
     method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
     headers: { Authorization: key, 'Content-Type': 'application/json' },
     signal: signal && AbortSignal.any ? AbortSignal.any([signal, timeout]) : timeout,
-    body: JSON.stringify({ locations: points.map(({ lat, lng }) => [lng, lat]), metrics: ['distance'], units: 'km' }),
+    body: JSON.stringify({ locations: points.map(({ lat, lng }) => [lng, lat]), metrics: [metric] }),
   }).catch(() => { throw new Error('Não foi possível ligar ao openrouteservice. Tenta novamente.') })
   if (response.status === 401 || response.status === 403) throw new Error('Confirma a chave e o limite disponível na conta HeiGIT.')
   if (response.status === 429) throw new Error('O limite de pedidos do openrouteservice foi atingido.')
-  if (!response.ok) throw new Error('Não foi possível calcular as distâncias por estrada entre estes pontos.')
-  const { distances } = await response.json() as { distances?: unknown[][] }
-  if (!Array.isArray(distances) || distances.length !== points.length ||
-    distances.some(row => !Array.isArray(row) || row.length !== points.length ||
-      row.some(distance => distance !== null && !finitePositive(distance)))) {
-    throw new Error('O openrouteservice devolveu distâncias incompletas.')
+  if (!response.ok) throw new Error('Não foi possível comparar os percursos entre estes pontos.')
+  const matrices = await response.json() as { distances?: unknown[][]; durations?: unknown[][] }
+  const costs = metric === 'distance' ? matrices.distances : matrices.durations
+  if (!Array.isArray(costs) || costs.length !== points.length ||
+    costs.some(row => !Array.isArray(row) || row.length !== points.length ||
+      row.some(cost => cost !== null && !finitePositive(cost)))) {
+    throw new Error('O openrouteservice devolveu resultados incompletos para estes pontos.')
   }
-  return distances.map(row => row.map(distance => finitePositive(distance) ? distance : Infinity))
+  return costs.map(row => row.map(cost => finitePositive(cost) ? cost : Infinity))
 }
 
 type Measure = { distance?: unknown; duration?: unknown }
@@ -74,7 +76,7 @@ async function roadErrorCode(response: Response): Promise<number | undefined> {
   return body?.error?.code
 }
 
-export async function calculateOpenRoute(route: Route, key: string, preference?: 'shortest'): Promise<OpenRouteEstimate> {
+export async function calculateOpenRoute(route: Route, key: string, preference: 'shortest' | 'recommended' | undefined = route.roadPreference): Promise<OpenRouteEstimate> {
   const profile = profiles[route.mode]
   if (!profile) throw new Error('O openrouteservice não calcula percursos de transportes públicos.')
   const points = [route.origin, ...route.waypoints, route.destination].map(point => point.coords)

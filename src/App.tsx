@@ -11,7 +11,7 @@ import { Statistics } from './Statistics.tsx'
 import { TripDetail, TripLibrary } from './Trips.tsx'
 import { AppVersion, ConfirmDeletion, Empty, PageTitle } from './ui.tsx'
 import { cloud, useLibrary } from './useLibrary.ts'
-import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today,
+import { active, categoriesFor, createEntity, defaultSettings, duplicateRoute, kinds, newRoute, newTrip, normalize, openUrl, recoverLinkCoordinates, today, withOpenRoute,
   type Category, type Route, type SavedPoint, type Settings, type Status, type Trip } from './model.ts'
 import { download, exportCsv, exportRoute, importGeo, readBackup } from './transfer.ts'
 import { calculateOpenRoute, needsRoadCalculation, openRouteKey, saveOpenRouteKey } from './openrouteservice.ts'
@@ -294,6 +294,12 @@ function LibraryApp({ session, account, closeCachedLibrary }: { session: Session
     onLayout={onLayout} actions={routeActions} addTrip={addTrip} openRoutes={() => go('trajetos')}
     openTrips={() => go('viagens')} openFavorites={() => go('favoritos')} openTrip={trip => go('viagens', trip.id)} setTripStatus={setTripStatus} />
   else if (page === 'trajetos' && route) content = <RouteDetail key={route.id} route={route} actions={routeActions}
+    updateNavigation={async draft => {
+      const key = openRouteKey()
+      if (!key) throw new Error('Guarda a chave do openrouteservice nas Definições para recalcular o percurso.')
+      const estimate = await calculateOpenRoute(draft, key, draft.roadPreference ?? 'recommended')
+      await storage.saveChecked({ kind: 'routes', value: withOpenRoute(draft, estimate, { replaceMetrics: true }) }, draft.updatedAt)
+    }}
     category={categories.find(item => item.id === route.categoryId)} trip={trips.find(item => item.id === route.tripId)}
     token={session?.access_token} mapsEnabled={mapsEnabled} />
   else if (page === 'trajetos' || (page === 'favoritos' && !favoritePointsPage)) content = <RouteLibrary key={page} routes={routes} categories={categories}

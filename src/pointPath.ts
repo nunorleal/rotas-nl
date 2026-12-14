@@ -73,13 +73,13 @@ function nearbyOrder(count: number, distance: (a: number, b: number) => number, 
   return order
 }
 
-export function shortestPointPath<T extends { coords: Coords }>(points: T[], roadDistances?: number[][],
+export function shortestPointPath<T extends { coords: Coords }>(points: T[], roadCosts?: number[][],
   { start = 0, end }: { start?: number; end?: number } = {}) {
   if (points.length < 2 || !points[start] || (end !== undefined && (!points[end] || end === start))) return
   const indices = [start, ...points.flatMap((_, index) => index === start || index === end ? [] : [index])]
   if (end !== undefined) indices.push(end)
-  const distanceBetweenIndices = (a: number, b: number) => roadDistances ?
-    roadDistances[indices[a]][indices[b]] : distanceBetween(points[indices[a]].coords, points[indices[b]].coords)
+  const distanceBetweenIndices = (a: number, b: number) => roadCosts ?
+    roadCosts[indices[a]][indices[b]] : distanceBetween(points[indices[a]].coords, points[indices[b]].coords)
   const exact = points.length <= exactPointLimit
   const fixedEnd = end !== undefined
   const order = exact ? shortestOrder(points.length, distanceBetweenIndices, fixedEnd) :

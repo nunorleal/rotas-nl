@@ -355,6 +355,7 @@ export async function readBackup(file: File): Promise<{ library: Library; openro
     maybeDate(route.planned) && maybeDate(route.completed) && (route.lastOpened === undefined || stamp(route.lastOpened)) &&
     photo(route.cover) && optionalId(route.categoryId) && optionalId(route.tripId) && Number.isSafeInteger(route.position) &&
     statuses.includes(route.status) && Object.hasOwn(modes, route.mode) &&
+    (route.roadPreference === undefined || route.roadPreference === 'shortest') &&
     [route.favorite, route.tolls, route.highways, route.ferries, route.scenic].every(value => typeof value === 'boolean'))
   const validTrips = typed.trips.every(trip => named(trip) && stringFields(trip, ['description', 'destination', 'notes']) &&
     maybeDate(trip.start) && maybeDate(trip.end) && (!trip.start || !trip.end || trip.start <= trip.end) &&
