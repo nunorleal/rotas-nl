@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowLeft, ChevronRight, Clock3, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, Heart, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2 } from 'lucide-react'
+import { ArrowLeft, Ban, CarFront, ChevronRight, Clock3, Coins, FileUp, Folder, FolderInput, FolderOpen, FolderPlus, Footprints, Gauge, Heart, MapPin, Pencil, Plus, Route as RouteIcon, Search, Tag, Trash2, type LucideIcon } from 'lucide-react'
 import { pointUrl, wazeUrl } from './links.ts'
 import { MapPanel } from './MapPanel.tsx'
 import { coordinates, createEntity, duration, formatDate, km, newPoint, newRoute, normalize, savedPointNotesLimit, visitColors,
@@ -14,6 +14,13 @@ const noRoutes: Route[] = []
 const noPoints: SavedPoint[] = []
 const coordinateText = ({ coords }: PointDraft) => `${coords.lat}, ${coords.lng}`
 export const savedPointName = (point: PointDraft) => point.name || coordinateText(point)
+
+function PointRouteOption({ label, icon: Icon, active, onClick }: {
+  label: string; icon: LucideIcon; active: boolean; onClick: () => void
+}) {
+  return <button type="button" className="button secondary point-route-option" title={label} aria-label={label}
+    aria-pressed={active} onClick={onClick}><Icon size={20} aria-hidden="true" /></button>
+}
 
 function routeFromPoints(points: SavedPoint[], preferences: Pick<Route, 'mode' | 'tolls' | 'roadPreference'>): Route {
   const [origin, ...stops] = points.map(point => newPoint(savedPointName(point), point.coords))
@@ -525,8 +532,8 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
       })}</ul>
     </section>}
     {canSearch && <>
-      {selected.length >= 2 && <fieldset className="point-route-endpoints panel">
-        <legend>Percurso</legend>
+      {selected.length >= 2 && <section className="point-route-endpoints panel" aria-label="Percurso">
+        <h2>Percurso</h2>
         <Field label="Partida">
           <select value={selected[start]?.id ?? ''} onChange={event => {
             const id = event.target.value
@@ -549,19 +556,19 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
         </Field>
         <div className="point-route-options">
           <div className="actions" role="group" aria-label="Transporte">
-            <button type="button" className="button secondary small" aria-pressed={!walking} onClick={() => setMode('driving')}>Carro</button>
-            <button type="button" className="button secondary small" aria-pressed={walking} onClick={() => setMode('walking')}>A pé</button>
+            <PointRouteOption label="Carro" icon={CarFront} active={!walking} onClick={() => setMode('driving')} />
+            <PointRouteOption label="A pé" icon={Footprints} active={walking} onClick={() => setMode('walking')} />
           </div>
           <div className="actions" role="group" aria-label="Critério do percurso">
-            <button type="button" className="button secondary small" aria-pressed={!efficient} onClick={() => setEfficient(false)}>Mais rápido</button>
-            <button type="button" className="button secondary small" aria-pressed={efficient} onClick={() => setEfficient(true)}>Eficiente (menos km)</button>
+            <PointRouteOption label="Mais rápido" icon={Gauge} active={!efficient} onClick={() => setEfficient(false)} />
+            <PointRouteOption label="Eficiente (menos km)" icon={RouteIcon} active={efficient} onClick={() => setEfficient(true)} />
           </div>
           {!walking && <div className="actions" role="group" aria-label="Portagens">
-            <button type="button" className="button secondary small" aria-pressed={!tolls} onClick={() => setAvoidTolls(false)}>Com portagens</button>
-            <button type="button" className="button secondary small" aria-pressed={tolls} onClick={() => setAvoidTolls(true)}>Sem portagens</button>
+            <PointRouteOption label="Com portagens" icon={Coins} active={!tolls} onClick={() => setAvoidTolls(false)} />
+            <PointRouteOption label="Sem portagens" icon={Ban} active={tolls} onClick={() => setAvoidTolls(true)} />
           </div>}
         </div>
-      </fieldset>}
+      </section>}
       {selected.length >= 2 && <div className="point-route-summary" role="status" aria-atomic="true">
         {roadPending ? <span>A calcular o percurso…</span> : calculatedRoad && <>
           <span><RouteIcon size={17} aria-hidden="true" /> Distância {walking ? 'a pé' : 'por estrada'} <strong>{km(calculatedRoad.estimate.distance)}</strong></span>
