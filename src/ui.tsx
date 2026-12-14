@@ -1,5 +1,5 @@
 import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
-import { Archive, ArchiveRestore, Bike, BusFront, CarFront, Compass, Ellipsis, BriefcaseBusiness, Euro, Footprints, Gauge, MapPin, Flag, Milestone, Motorbike, Palmtree, Route as RouteIcon, Ship, X, ImagePlus, Plus, MapPinned, Mountain, type LucideIcon } from 'lucide-react'
+import { Archive, ArchiveRestore, Bike, BusFront, CarFront, Compass, Ellipsis, BriefcaseBusiness, Euro, Footprints, Gauge, MapPin, Flag, Motorbike, Palmtree, Route as RouteIcon, Ship, X, ImagePlus, Plus, MapPinned, Mountain, createLucideIcon, type LucideIcon } from 'lucide-react'
 import { modes, statuses, type Category, type CategoryIcon, type NavigationPreferences, type Status } from './model.ts'
 import { readPhoto } from './transfer.ts'
 import { version } from '../package.json'
@@ -20,6 +20,11 @@ function RouteOption({ label, icon, active, inactiveLabel, inactiveIcon, onClick
 }
 
 const transportOptions = [['driving', CarFront], ['two-wheeler', Motorbike], ['bicycling', Bike], ['walking', Footprints]] as const
+const Motorway = createLucideIcon('motorway', [
+  ['path', { key: 'carriageways', fill: 'currentColor', stroke: 'none',
+    d: 'M9.6 2h1.6l-.8 8H8z M12.8 2h1.6l1.6 8h-2.4z M7.3 13h2.8l-.9 9H5z M13.9 13h2.8l2.3 9h-4.2z' }],
+  ['path', { key: 'overpass', d: 'M3 11.5h18 M5.5 11.5v2 M18.5 11.5v2', strokeWidth: '1.8' }],
+])
 
 export function RoutePreferences({ value, onChange, disabled }: {
   value: NavigationPreferences; onChange: (change: Partial<NavigationPreferences>) => void; disabled?: boolean
@@ -42,7 +47,7 @@ export function RoutePreferences({ value, onChange, disabled }: {
       <div className="actions" role="group" aria-label="Vias permitidas">
         <RouteOption label="Com portagens" icon={Euro} inactiveLabel="Sem portagens"
           active={motorized && !value.tolls} disabled={!motorized} onClick={() => onChange({ tolls: !value.tolls })} />
-        <RouteOption label="Com autoestradas" icon={Milestone} inactiveLabel="Sem autoestradas"
+        <RouteOption label="Com autoestradas" icon={Motorway} inactiveLabel="Sem autoestradas"
           active={motorized && !value.highways} disabled={!motorized} onClick={() => onChange({ highways: !value.highways })} />
         <RouteOption label="Com ferries" icon={Ship} inactiveLabel="Sem ferries"
           active={!transit && !value.ferries} disabled={transit} onClick={() => onChange({ ferries: !value.ferries })} />
