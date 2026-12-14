@@ -549,16 +549,16 @@ export function SavedPoints({ points: allPoints, folders, mapsEnabled, favorites
         </Field>
         <div className="point-route-options">
           <div className="actions" role="group" aria-label="Transporte">
-            <RouteOption label="Carro" icon={CarFront} active={!walking} onClick={() => setMode('driving')} />
-            <RouteOption label="A pé" icon={Footprints} active={walking} onClick={() => setMode('walking')} />
+            <RouteOption label="Carro" icon={CarFront} inactiveLabel="A pé" inactiveIcon={Footprints}
+              active={!walking} onClick={() => setMode(walking ? 'driving' : 'walking')} />
           </div>
           <div className="actions" role="group" aria-label="Critério do percurso">
-            <RouteOption label="Mais rápido" icon={Gauge} active={!efficient} onClick={() => setEfficient(false)} />
-            <RouteOption label="Eficiente (menos km)" icon={RouteIcon} active={efficient} onClick={() => setEfficient(true)} />
+            <RouteOption label="Mais rápido" icon={Gauge} inactiveLabel="Eficiente (menos km)" inactiveIcon={RouteIcon}
+              active={!efficient} onClick={() => setEfficient(current => !current)} />
           </div>
           {!walking && <div className="actions" role="group" aria-label="Portagens">
-            <RouteOption label="Com portagens" icon={Coins} active={!tolls} onClick={() => setAvoidTolls(false)} />
-            <RouteOption label="Sem portagens" icon={Ban} active={tolls} onClick={() => setAvoidTolls(true)} />
+            <RouteOption label="Com portagens" icon={Coins} inactiveLabel="Sem portagens" inactiveIcon={Ban}
+              active={!tolls} onClick={() => setAvoidTolls(current => !current)} />
           </div>}
         </div>
       </section>}

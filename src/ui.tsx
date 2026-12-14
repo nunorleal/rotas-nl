@@ -10,10 +10,12 @@ export function NavigationLogo({ service }: { service: 'google-maps' | 'waze' })
   return <img className="navigation-logo" src={service === 'google-maps' ? googleMapsLogo : wazeLogo} width={24} height={24} alt="" />
 }
 
-export function RouteOption({ label, icon: Icon, active, onClick, disabled }: {
+export function RouteOption({ label, icon, active, inactiveLabel, inactiveIcon, onClick, disabled }: {
   label: string; icon: LucideIcon; active: boolean; onClick?: () => void; disabled?: boolean
+  inactiveLabel?: string; inactiveIcon?: LucideIcon
 }) {
-  return <button type="button" className="button secondary route-option" title={label} aria-label={label}
+  const Icon = !active && inactiveIcon ? inactiveIcon : icon
+  return <button type="button" className="button secondary route-option" title={active ? label : inactiveLabel ?? label} aria-label={label}
     aria-pressed={active} onClick={onClick} disabled={disabled}><Icon size={20} aria-hidden="true" /></button>
 }
 
