@@ -608,8 +608,11 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .actions > :is(.button,.icon-button):nth-child(even) { --reflection-angle: 155deg; --reflection-rim-angle: 150deg; }
 .button, .icon-button, .segmented, .panel, .route-card, .trip-card { position: relative; }
 .panel, .route-card, .trip-card, .home-view-picker, .home-map-details {
-  background: var(--control-glass);
-  box-shadow: var(--control-shadow);
+  background: radial-gradient(ellipse var(--reflection-width) 125% at var(--reflection-x) var(--reflection-y), light-dark(#ffffffa0,#ffffff20), transparent 82%),
+    radial-gradient(ellipse 52% 105% at var(--reflection-return) 100%, light-dark(#ffffff80,#ffffff12), transparent 84%),
+    linear-gradient(var(--reflection-angle), #ffffff08 10%, #ffffff12 31%, transparent 53%),
+    linear-gradient(160deg, light-dark(#f8f8f8,#222222), light-dark(#e9e9e9,#151515) 65%, light-dark(#f1f1f1,#1d1d1d));
+  box-shadow: 0 3px 10px light-dark(#00000014,#00000026);
 }
 @supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
   :is(.button,.icon-button,.segmented,.panel,.route-card,.trip-card,.home-view-picker,.home-map-details,.bottom-nav)::after {
@@ -619,10 +622,11 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
     border-radius: inherit;
     padding: 1px;
     pointer-events: none;
-    background: linear-gradient(var(--reflection-rim-angle),#ffffff99 0%,#ffffff20 16%,transparent 36%,transparent 63%,#e8faff80 87%,#ffffff08 100%);
+    background: linear-gradient(var(--reflection-rim-angle),#ffffff99 0%,#ffffff20 16%,transparent 36%,transparent 63%,var(--rim-reflection, #e8faff80) 87%,#ffffff08 100%);
     -webkit-mask: linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
     mask: linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
     mask-composite: exclude;
   }
+  :is(.panel,.route-card,.trip-card,.home-view-picker,.home-map-details)::after { --rim-reflection: #ffffff55; }
 }
