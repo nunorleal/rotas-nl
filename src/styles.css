@@ -19,17 +19,29 @@
   --danger-bg: light-dark(#fff0f1,#43292c);
   --sidebar: light-dark(#ece9e4,#15171a);
   --glass: light-dark(#faf8f4e8,#1a1d21ea);
-  --control-gloss: radial-gradient(ellipse at 8% 0%, #ffffff59, transparent 46%), radial-gradient(ellipse at 100% 100%, #d7f3ff47, transparent 43%), linear-gradient(112deg, #ffffff08 12%, #ffffff2b 28%, transparent 48%);
-  --control-glass: var(--control-gloss), linear-gradient(160deg, light-dark(#ffffff70,#dcefff14), light-dark(#dce7ef80,#102d4726) 65%, #badfff14), light-dark(#f5f8fb99,#15364e66);
+  --reflection-x: 8%;
+  --reflection-y: 0%;
+  --reflection-return: 94%;
+  --reflection-width: 70%;
+  --reflection-angle: 112deg;
+  --reflection-rim-angle: 125deg;
+  --reflection-highlight: #ffffff59;
+  --reflection-secondary: #d7f3ff47;
   --control-edge: light-dark(#233f561a,#effaff1f);
   --control-shadow: 0 3px 10px light-dark(#233f5614,#0015261c);
-  --control-selected: var(--control-gloss), linear-gradient(110deg,light-dark(#ffe5cce6,#ff943d40),light-dark(#f5d6b8eb,#9f552d55));
   --shadow: 0 2px 8px light-dark(#251c1207,#0002);
   --shadow-float: 0 15px 40px light-dark(#261c1830,#0008);
   --radius: 16px;
   --metric-font: "Barlow Semi Condensed", "Arial Narrow", Manrope, sans-serif;
   --terrain-filter: none;
   accent-color: var(--accent);
+}
+:is(:root,.button,.icon-button,.segmented,.segmented button,.panel,.route-card,.trip-card,.home-view-picker,.home-map-details,.side-nav a,.bottom-nav,.bottom-nav > a,.bottom-more > summary) {
+  --control-gloss: radial-gradient(ellipse var(--reflection-width) 125% at var(--reflection-x) var(--reflection-y), var(--reflection-highlight), transparent 82%),
+    radial-gradient(ellipse 52% 105% at var(--reflection-return) 100%, var(--reflection-secondary), transparent 84%),
+    linear-gradient(var(--reflection-angle), #ffffff06 10%, #ffffff18 31%, transparent 53%);
+  --control-glass: var(--control-gloss), linear-gradient(160deg, light-dark(#ffffff70,#dcefff14), light-dark(#dce7ef80,#102d4726) 65%, #badfff14), light-dark(#f5f8fb99,#15364e66);
+  --control-selected: var(--control-gloss), linear-gradient(110deg,light-dark(#ffe5cce6,#ff943d40),light-dark(#f5d6b8eb,#9f552d55));
 }
 :root[data-theme=light] { color-scheme: light; }
 :root[data-theme=dark] { color-scheme: dark; --terrain-filter: grayscale(.92) invert(.9) sepia(.14) hue-rotate(156deg) saturate(1.55) brightness(1.02) contrast(.92); }
@@ -575,8 +587,25 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
 .locate-point { color: var(--accent); font-size: .83rem; margin-top: 3px; }
 .dashboard-recent .section-line { flex-wrap: wrap; }
 
-/* Approved Casa Leal glass: static highlights confined to a fine rim.
-   Controls keep their own semantic/brand colours and their focus outlines. */
+/* Static reflections vary across repeated items while sharing the same glass material. */
+:is(.saved-point-list > li,.route-collection > .route-card,.trip-grid > .trip-card) {
+  --reflection-width: 46%;
+  --reflection-highlight: #ffffff30;
+  --reflection-secondary: #d7f3ff29;
+}
+:is(.saved-point-list > li,.route-collection > .route-card,.trip-grid > .trip-card):nth-child(5n + 2) {
+  --reflection-x: 64%; --reflection-y: -18%; --reflection-return: 8%; --reflection-angle: 147deg; --reflection-rim-angle: 166deg;
+}
+:is(.saved-point-list > li,.route-collection > .route-card,.trip-grid > .trip-card):nth-child(5n + 3) {
+  --reflection-x: 96%; --reflection-y: 12%; --reflection-return: 32%; --reflection-angle: 225deg; --reflection-rim-angle: 230deg;
+}
+:is(.saved-point-list > li,.route-collection > .route-card,.trip-grid > .trip-card):nth-child(5n + 4) {
+  --reflection-x: 29%; --reflection-y: 5%; --reflection-return: 84%; --reflection-angle: 83deg; --reflection-rim-angle: 104deg;
+}
+:is(.saved-point-list > li,.route-collection > .route-card,.trip-grid > .trip-card):nth-child(5n) {
+  --reflection-x: 76%; --reflection-y: 2%; --reflection-return: 15%; --reflection-angle: 190deg; --reflection-rim-angle: 192deg;
+}
+.actions > :is(.button,.icon-button):nth-child(even) { --reflection-angle: 155deg; --reflection-rim-angle: 150deg; }
 .button, .icon-button, .segmented, .panel, .route-card, .trip-card { position: relative; }
 .panel, .route-card, .trip-card, .home-view-picker, .home-map-details {
   background: var(--control-glass);
@@ -590,7 +619,7 @@ select { appearance: none; background: var(--surface) url("data:image/svg+xml,%3
     border-radius: inherit;
     padding: 1px;
     pointer-events: none;
-    background: linear-gradient(125deg,#ffffffb3 0%,#ffffff20 16%,transparent 36%,transparent 63%,#e8faff99 87%,#ffffff08 100%);
+    background: linear-gradient(var(--reflection-rim-angle),#ffffff99 0%,#ffffff20 16%,transparent 36%,transparent 63%,#e8faff80 87%,#ffffff08 100%);
     -webkit-mask: linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
     mask: linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
