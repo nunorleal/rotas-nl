@@ -4,8 +4,8 @@
   "lang": "pt-PT", "id": "./", "start_url": "./", "scope": "./",
   "display": "standalone", "theme_color": "#101214", "background_color": "#101214",
   "icons": [
-    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-    {"src": "icon-maskable-1024.jpg", "sizes": "1024x1024", "type": "image/jpeg", "purpose": "maskable"}
+    {"src": "icon-192.png?v=1.65", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "icon-512.png?v=1.65", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "icon-maskable-1024.jpg?v=1.65", "sizes": "1024x1024", "type": "image/jpeg", "purpose": "maskable"}
   ]
 }

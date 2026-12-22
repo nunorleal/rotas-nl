@@ -33,7 +33,7 @@ type Page = typeof navigation[number]['key']
 type Editor = { kind: 'route'; value: Route; editing: boolean } | { kind: 'trip'; value: Trip; editing: boolean } |
   { kind: 'category'; value: Category; editing: boolean }
 const cachedAccountKey = 'rotas-nl-active-account'
-const appIcon = import.meta.env.BASE_URL + 'icon-192.png'
+const appIcon = import.meta.env.BASE_URL + 'icon-192.png?v=1.65'
 
 function readCachedAccount() {
   try { return cloud ? localStorage.getItem(cachedAccountKey) ?? undefined : undefined }
